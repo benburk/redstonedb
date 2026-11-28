@@ -7,7 +7,7 @@
 
 use std::sync::atomic::AtomicBool;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 
 use crate::{
     build::{Prepared, Widened},
@@ -75,6 +75,25 @@ impl Evaluation {
 /// gives measuring, see [`budget::measuring`], left unknown where that
 /// runs out, the test's result kept.
 pub fn evaluate(file: &[u8]) -> Result<Evaluation> {
+    evaluated_as(file, None)
+}
+
+/// As [`evaluate`], but read, tested, and measured as `category`, as a
+/// build is that its uploader filed as one its file fits as well as the
+/// one it is guessed: a 1-bit carry-save adder is wired as a full adder
+/// is, and guessed an adder.
+pub fn evaluate_as(file: &[u8], category: &str) -> Result<Evaluation> {
+    let kind = category::Kind::named(category)
+        .with_context(|| format!("no category {category}"))?;
+    evaluated_as(file, Some(kind.name()))
+}
+
+/// The work of [`evaluate`] and [`evaluate_as`]: as `category` when
+/// given, else as the category its file is guessed.
+fn evaluated_as(
+    file: &[u8],
+    category: Option<&'static str>,
+) -> Result<Evaluation> {
     let prepared = prepare::prepare_for(
         file,
         Purpose::InPlace {
@@ -87,7 +106,8 @@ pub fn evaluate(file: &[u8]) -> Result<Evaluation> {
     let blocks = &prepared.blocks;
     // An adder whose inputs take hex digits, comparators with air behind,
     // is guessed a hex adder.
-    let category = category::guess(blocks).map(|guess| guess.category);
+    let category = category
+        .or_else(|| category::guess(blocks).map(|guess| guess.category));
     let interface = interface::read(blocks);
     let read = category
         .map(|c| read::derived(c, &interface))
