@@ -116,6 +116,9 @@ pub enum Stacking {
         /// The bits a place on its buses holds, as [`Stacker`] has it.
         #[serde(default = "one_bit", skip_serializing_if = "is_one_bit")]
         place: usize,
+        /// Each step tried that failed, with why.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        tried: Vec<Tried>,
     },
     /// Copies of a register every `step`, words on its shared data bus,
     /// make a register file whose every cell stores and reads right:
@@ -151,11 +154,28 @@ pub enum Stacking {
         /// data bus too, if they do.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         words: Option<Apart>,
+        /// Each step tried that failed, with why.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        tried: Vec<Tried>,
     },
     /// They make no working build of its kind, as an adder whose carries do
     /// not chain or a register with no step that works, with the step
     /// tried last when there was one.
-    Not { step: Option<Step>, reason: String },
+    Not {
+        step: Option<Step>,
+        reason: String,
+        /// Each step tried that failed, with why, the last `step`.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        tried: Vec<Tried>,
+    },
+}
+
+/// A step copies were tried at that failed, and why, so a build's page
+/// can say why its copies don't stack closer.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct Tried {
+    pub step: Step,
+    pub reason: String,
 }
 
 /// The bits a place holds where a report kept none: one, a bit.
@@ -176,6 +196,17 @@ fn per_copy(bits: usize, copies: usize, place: usize) -> usize {
 }
 
 impl Stacking {
+    /// Each step tried that failed, with why: closer than the steps that
+    /// work, or every step, when none does.
+    pub fn tried(&self) -> &[Tried] {
+        match self {
+            Stacking::Stacks { tried, .. }
+            | Stacking::Wider { tried, .. }
+            | Stacking::Not { tried, .. } => tried,
+            Stacking::Registers { .. } => &[],
+        }
+    }
+
     /// The ways it stacks, as a build's stacking is kept: each with its
     /// step, its box, the most copies that work, and, for copies that add
     /// bits, their pitch class, in blocks a place; none when it does not
@@ -597,8 +628,17 @@ impl<'a> Stacker<'a> {
     /// tried whose copies touch and why it failed, or, where none touch,
     /// why not.
     pub fn search(&self) -> Result<Vec<Apart>, (Option<Step>, String)> {
+        self.search_all().0
+    }
+
+    /// As [`Stacker::search`], with each step tried that failed and why.
+    #[allow(clippy::type_complexity, reason = "search's, with the steps tried")]
+    pub fn search_all(
+        &self,
+    ) -> (Result<Vec<Apart>, (Option<Step>, String)>, Vec<Tried>) {
         let mut found: Vec<(i64, Apart)> = Vec::new();
         let mut last = (None, self.not.clone());
+        let mut tried = Vec::new();
         let mut tested = false;
         for &way in &self.ways {
             for length in self.steps(way) {
@@ -624,15 +664,24 @@ impl<'a> Stacker<'a> {
                         found.push((length, self.most(apart)));
                         break;
                     }
-                    Err(reason) => last = (Some(step), reason),
+                    Err(reason) => {
+                        tried.push(Tried {
+                            step,
+                            reason: reason.clone(),
+                        });
+                        last = (Some(step), reason);
+                    }
                 }
             }
         }
         found.sort_by_key(|&(length, _)| length);
         if found.is_empty() {
-            return Err(last);
+            return (Err(last), tried);
         }
-        Ok(found.into_iter().map(|(_, apart)| apart).collect())
+        (
+            Ok(found.into_iter().map(|(_, apart)| apart).collect()),
+            tried,
+        )
     }
 
     /// `apart` with as many copies as work, for copies that share lines,
@@ -657,8 +706,13 @@ impl<'a> Stacker<'a> {
     /// What stacking its copies finds: a chain of them, or a wider build,
     /// each way they work; or why none do.
     pub fn stacking(&self) -> Stacking {
-        match self.search() {
-            Err((step, reason)) => Stacking::Not { step, reason },
+        let (found, tried) = self.search_all();
+        match found {
+            Err((step, reason)) => Stacking::Not {
+                step,
+                reason,
+                tried,
+            },
             Ok(ways) if self.group() == Group::CrossesBits => {
                 let first = ways[0];
                 Stacking::Stacks {
@@ -667,6 +721,7 @@ impl<'a> Stacker<'a> {
                     bits: first.copies * self.bits,
                     cases: first.cases,
                     place: self.place,
+                    tried,
                 }
             }
             Ok(mut ways) => {
@@ -680,6 +735,7 @@ impl<'a> Stacker<'a> {
                     also: ways,
                     words: None,
                     place: self.place,
+                    tried,
                 }
             }
         }

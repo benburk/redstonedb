@@ -11,7 +11,7 @@ use crate::{
     interface::{self, Interface},
     schem::Blocks,
     simulate::{
-        MAX_STACKED, Report, Stacker, Step, Value,
+        MAX_STACKED, Report, Run, Stacker, Step, Value,
         bench::{Case, mask, sweep},
         circuit::{Circuit, input_bits},
         stacking::{bit_ways, run_stacked},
@@ -113,8 +113,12 @@ fn stacked(
         .map_err(|err| err.to_string())?;
     if run.wrong > 0 {
         return Err(format!(
-            "{} of {} cases wrong with {copies} copies",
-            run.wrong, run.cases
+            "{} of {} cases wrong with {copies} copies{}",
+            run.wrong,
+            run.cases,
+            wrong_copies(&run, copies)
+                .map(|which| format!(": {which}"))
+                .unwrap_or_default()
         ));
     }
     Ok(run.cases)
@@ -165,8 +169,12 @@ pub(super) fn chained(data: &[u8], test: Test) -> Option<Stacker<'_>> {
             match test.run(blocks) {
                 Report::Ran(run) if run.wrong == 0 => Ok(run.cases),
                 Report::Ran(run) => Err(format!(
-                    "{} of {} cases wrong with {copies} copies",
-                    run.wrong, run.cases
+                    "{} of {} cases wrong with {copies} copies{}",
+                    run.wrong,
+                    run.cases,
+                    wrong_copies(&run, copies)
+                        .map(|which| format!(": {which}"))
+                        .unwrap_or_default()
                 )),
                 Report::Skipped { reason } | Report::Broken { reason } => {
                     Err(reason)
@@ -184,17 +192,18 @@ pub(super) fn chained(data: &[u8], test: Test) -> Option<Stacker<'_>> {
 /// `test`, the wider build's, comes out right and its A, the input `a`
 /// finds, has every copy's bits, no more than [`MAX_STACKED`] of them.
 /// Copies of an inverter share its control line, as its category's group
-/// says. `None` when `a` finds no A in the build itself; `not` says why
+/// says. `None` when `a` finds no A in the build itself, else why not,
+/// which a stack whose lines `a` can't read says; `not` says why
 /// none stacks.
 pub(super) fn bitwise<'a>(
     data: &'a [u8],
     test: Test,
-    a: impl Fn(&Interface) -> Option<usize> + Copy + 'a,
+    a: impl Fn(&Interface) -> anyhow::Result<usize> + Copy + 'a,
     not: &str,
 ) -> Option<Stacker<'a>> {
     let blocks = Blocks::read(data).ok()?;
     let interface = interface::read(&blocks);
-    let width = interface.inputs[a(&interface)?].bits.len();
+    let width = interface.inputs[a(&interface).ok()?].bits.len();
     let works = move |step: Step, copies: usize, buses| {
         run_stacked(data, (step, copies), buses, |blocks| {
             if width * copies > MAX_STACKED {
@@ -202,7 +211,7 @@ pub(super) fn bitwise<'a>(
             }
             let interface = interface::read(blocks);
             let a = a(&interface)
-                .ok_or_else(|| format!("{copies} copies: missing input A"))?;
+                .map_err(|why| format!("{why}, from {copies} copies"))?;
             match test.run(blocks) {
                 Report::Ran(run)
                     if run.wrong == 0
@@ -211,8 +220,12 @@ pub(super) fn bitwise<'a>(
                     Ok(run.cases)
                 }
                 Report::Ran(run) if run.wrong > 0 => Err(format!(
-                    "{} of {} cases wrong with {copies} copies",
-                    run.wrong, run.cases
+                    "{} of {} cases wrong with {copies} copies{}",
+                    run.wrong,
+                    run.cases,
+                    wrong_copies(&run, copies)
+                        .map(|which| format!(": {which}"))
+                        .unwrap_or_default()
                 )),
                 Report::Ran(_) => Err(format!(
                     "Expected A width {} from {copies} copies",
@@ -228,9 +241,122 @@ pub(super) fn bitwise<'a>(
     Some(Stacker::new(data, test.kind().copying(), ways, works, not))
 }
 
+/// Which of `copies` gave a wrong bit in `run`, numbered from its lowest
+/// bits, as `copies 2 to 5 wrong`: one whose copies are wrong past the
+/// first points at each copy upsetting the next. A line no copy has its
+/// own share of, as a chain's carry out, counts for none. `None` when no
+/// copy's bit is counted wrong.
+fn wrong_copies(run: &Run, copies: usize) -> Option<String> {
+    let mut wrong = vec![false; copies];
+    let mut counts = run.bit_counts.iter();
+    for output in &run.outputs {
+        // A line no copy has its own share of, as a chain's carry out,
+        // says nothing of which copy went wrong.
+        let shared = output.bits % copies != 0;
+        let each = (output.bits / copies).max(1);
+        for bit in 0..output.bits {
+            if counts.next()?.wrong > 0 && !shared {
+                wrong[bit / each] = true;
+            }
+        }
+    }
+    let which: Vec<usize> = (1..=copies).filter(|&c| wrong[c - 1]).collect();
+    match which.as_slice() {
+        [] => None,
+        all if all.len() == copies => Some("every copy wrong".to_owned()),
+        [one] => {
+            Some(format!("copy {one} wrong, counting from the lowest bits"))
+        }
+        [first, .., last] if last - first + 1 == which.len() => Some(format!(
+            "copies {first} to {last} wrong, counting from the lowest bits"
+        )),
+        some => {
+            let (last, rest) = some.split_last()?;
+            let rest: Vec<String> = rest.iter().map(usize::to_string).collect();
+            Some(format!(
+                "copies {} and {last} wrong, counting from the lowest bits",
+                rest.join(", ")
+            ))
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::simulate::{BitCount, Signal};
+
+    /// A run of `outputs`, each its name and width, whose bits, lowest
+    /// first, output by output, were wrong where `wrong` is set.
+    fn run_of(outputs: &[(&str, usize)], wrong: &[bool]) -> Run {
+        let mut run: Run = serde_json::from_value(serde_json::json!({
+            "pattern": "", "cases": 8, "exhaustive": true, "patterns": 0,
+            "wrong": 1, "inputs": [], "outputs": [], "wrong_bits": [],
+            "examples": [], "hint": null
+        }))
+        .expect("a run");
+        run.outputs = outputs
+            .iter()
+            .map(|&(name, bits)| Signal {
+                name: name.to_owned(),
+                bits,
+            })
+            .collect();
+        run.bit_counts = wrong
+            .iter()
+            .map(|&w| BitCount {
+                name: String::new(),
+                wrong: u64::from(w),
+                got_on: 0,
+                expected_on: 0,
+            })
+            .collect();
+        run
+    }
+
+    #[test]
+    fn wrong_copies_names_them_from_the_lowest_bits() {
+        // Five 1-bit copies, two outputs each a bit a copy: copy 1 right,
+        // the rest wrong in the sum.
+        let sum = [false, true, true, true, true];
+        let run =
+            run_of(&[("sum", 5), ("carry", 5)], &[sum, [false; 5]].concat());
+        assert_eq!(
+            wrong_copies(&run, 5).as_deref(),
+            Some("copies 2 to 5 wrong, counting from the lowest bits")
+        );
+        let run = run_of(&[("sum", 4)], &[false, false, true, false]);
+        assert_eq!(
+            wrong_copies(&run, 2).as_deref(),
+            Some("copy 2 wrong, counting from the lowest bits")
+        );
+        let run = run_of(&[("sum", 3)], &[true, false, true]);
+        assert_eq!(
+            wrong_copies(&run, 3).as_deref(),
+            Some("copies 1 and 3 wrong, counting from the lowest bits")
+        );
+        let run = run_of(&[("sum", 2)], &[true, true]);
+        assert_eq!(wrong_copies(&run, 2).as_deref(), Some("every copy wrong"));
+    }
+
+    #[test]
+    fn a_chains_carry_out_names_no_copy() {
+        // Two 2-bit copies chained: a 4-bit sum and one carry out, wrong
+        // only in the carry out.
+        let run = run_of(
+            &[("sum", 4), ("carry out", 1)],
+            &[false, false, false, false, true],
+        );
+        assert_eq!(wrong_copies(&run, 2), None);
+        let run = run_of(
+            &[("sum", 4), ("carry out", 1)],
+            &[false, false, true, false, true],
+        );
+        assert_eq!(
+            wrong_copies(&run, 2).as_deref(),
+            Some("copy 2 wrong, counting from the lowest bits")
+        );
+    }
     use crate::{
         ingest::{
             prepare::{self, Purpose},

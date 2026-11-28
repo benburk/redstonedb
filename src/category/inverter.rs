@@ -68,7 +68,7 @@ pub fn stacker(data: &[u8]) -> Option<Stacker<'_>> {
     super::stacks::bitwise(
         data,
         Test::Inverter,
-        |interface| ports(interface).ok().map(|(a, _)| a),
+        |interface| ports(interface).map(|(a, _)| a),
         "No pitch makes copies that one control line inverts together",
     )
 }

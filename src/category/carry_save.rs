@@ -107,7 +107,7 @@ pub fn stacker(data: &[u8]) -> Option<Stacker<'_>> {
     super::stacks::bitwise(
         data,
         Test::CarrySaveAdder,
-        |interface| spec(interface).ok().map(|_| 0),
+        |interface| spec(interface).map(|_| 0),
         "No pitch makes copies that together give the sum and carry",
     )
 }
