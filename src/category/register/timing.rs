@@ -115,6 +115,7 @@ pub fn time(
             name: opens.to_owned(),
             tick: Some(0),
             earliest: None,
+            port: None,
         }],
         outputs: bus_timings(&stats, &register, &interface, &carried),
         synced,
@@ -407,6 +408,7 @@ fn aligned(
         name: data.map_or_else(|| "data in".to_owned(), name_at),
         tick: Some(0),
         earliest: None,
+        port: None,
     }];
     // A write may come as late as it lets the data pass soonest.
     for cell in &register.cells {
@@ -414,12 +416,14 @@ fn aligned(
             name: name_at(cell.write.pos),
             tick: Some(found.write),
             earliest: None,
+            port: None,
         });
         for read in cell.reads.iter().filter_map(|read| read.line) {
             inputs.push(InputTiming {
                 name: name_at(read.pos),
                 tick: found.read,
                 earliest: None,
+                port: None,
             });
         }
     }

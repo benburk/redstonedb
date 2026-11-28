@@ -465,6 +465,7 @@ pub fn time(
             name: found.input.clone(),
             tick: Some(0),
             earliest: None,
+            port: None,
         }],
         outputs: vec![OutputTiming {
             name: found.output.clone(),

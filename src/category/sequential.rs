@@ -1142,6 +1142,7 @@ impl Clocked {
                 name: lines.names[way.pulse].clone(),
                 tick: Some(0),
                 earliest: None,
+                port: None,
             }],
             outputs: vec![OutputTiming {
                 name: lines.state_name.clone(),
