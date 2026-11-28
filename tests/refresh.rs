@@ -436,4 +436,35 @@ async fn a_one_bit_carry_save_adder_is_timed_by_both_outputs() {
     assert_eq!(timing.latency(), slowest);
     let s = builds::get(&db, &id).await.unwrap().unwrap();
     assert_eq!(s.specs.latency, slowest.map(|t| t.max(0).into()));
+    // Its copies stack into a wider one, as a 1-bit one's must, though its
+    // lines are kept as a full adder's carry in and carry out.
+    assert!(!s.stacking.is_empty(), "{:?}", s.stacking);
+}
+
+/// A 1-bit carry-save adder whose copies don't stack into a wider one is
+/// a full adder alone, which goes up as an adder: as a carry-save adder,
+/// its test says so, though every case of its own comes out right.
+#[tokio::test]
+async fn a_one_bit_carry_save_adder_must_stack() {
+    let db = setup_test_db().await;
+    let typed = Details {
+        category: "carry_save_adder".to_owned(),
+        ..Details::default()
+    };
+    let id = store(&db, "rca-1-vert-output-out", typed).await;
+    let report = results::tested(&db, &id, false).await.unwrap().unwrap();
+    assert!(
+        matches!(&report, Report::Broken { reason } if reason == "Copies don't stack"),
+        "{report:?}"
+    );
+
+    // As an adder, it passes, stacking or not.
+    let db = setup_test_db().await;
+    let typed = Details {
+        category: "adder".to_owned(),
+        ..Details::default()
+    };
+    let id = store(&db, "rca-1-vert-output-out", typed).await;
+    let report = results::tested(&db, &id, false).await.unwrap().unwrap();
+    assert!(report.passed(), "{report:?}");
 }

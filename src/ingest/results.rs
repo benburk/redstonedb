@@ -13,7 +13,7 @@ use crate::{
     build::Build,
     category::{self, Test},
     ingest::{
-        evaluate::evaluate,
+        evaluate::{self, evaluate},
         prepare::{self, Purpose},
         publish, read,
     },
@@ -355,25 +355,21 @@ async fn refresh_evaluated(
         Arc::new(tokio::task::spawn_blocking(move || evaluate(&data)).await??)
     };
     // Its result is the evaluation's when the test recognizes it as its
-    // category; else its category's own test's, saying what is wrong.
-    let report = match &e.report {
-        Some(report) if e.category == Some(s.category.as_str()) => {
-            Some(report.clone())
-        }
-        _ => {
-            let _turn = CASES.acquire().await?;
-            let (e, category) = (Arc::clone(&e), s.category.clone());
+    // category; else it is evaluated again as its category, measured as
+    // one if its test passes so, or its result saying what is wrong.
+    let e = if e.category == Some(s.category.as_str()) {
+        e
+    } else {
+        let _turn = CASES.acquire().await?;
+        let (data, category) = (data.clone(), s.category.clone());
+        Arc::new(
             tokio::task::spawn_blocking(move || {
-                let blocks = &e.prepared.blocks;
-                let width =
-                    read::derived(&category, &interface::read(blocks)).width;
-                Test::of(&category, width).map(|test| {
-                    crate::simulate::budget::limited(|| test.run(blocks))
-                })
+                evaluate::evaluate_as(&data, &category)
             })
-            .await?
-        }
+            .await??,
+        )
     };
+    let report = e.report.clone();
     let derived = Derived::evaluated(s, &e);
     let (data, sha256) = match &report {
         Some(report) => at_zero(db, s, data, report).await?,

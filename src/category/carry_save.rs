@@ -7,13 +7,17 @@
 use anyhow::Result;
 
 use crate::{
-    category::{Test, test::BySpec},
+    category::{
+        Test,
+        test::{BySpec, Runs},
+    },
     interface::Interface,
-    schem::lines::Role,
+    schem::{Blocks, lines::Role},
     simulate::{
-        Stacker,
+        Run, Stacker, Stacking, Step,
         bench::{Bench, Case, Kind, Spec},
-        broken,
+        broken, budget,
+        timing::Timing,
     },
 };
 
@@ -109,11 +113,115 @@ pub fn stacker(data: &[u8]) -> Option<Stacker<'_>> {
 }
 
 /// A carry-save adder's test, its lines given their roles: its copies add
-/// bits, each a cell of its own.
-pub(super) const CARRY_SAVE_ADDER: BySpec = BySpec::stacked(
+/// bits, each a cell of its own. A 1-bit one passes only when its copies
+/// stack into a wider one, as alone it is a full adder, which the site
+/// takes for an adder.
+pub(super) const CARRY_SAVE_ADDER: CarrySave = CarrySave(BySpec::stacked(
     |_, interface| {
         as_operands(interface);
         spec(interface)
     },
     stacker,
-);
+));
+
+/// A carry-save adder's test: its spec's, and for a 1-bit one, its
+/// copies stacked.
+#[derive(Debug)]
+pub(super) struct CarrySave(BySpec);
+
+impl Runs for CarrySave {
+    fn check(&self, blocks: &Blocks, quick: bool) -> Result<Run> {
+        let run = self.0.check(blocks, quick)?;
+        let one_bit = run.inputs.first().is_some_and(|a| a.bits == 1);
+        if !quick && run.wrong == 0 && one_bit {
+            stacks(blocks)?;
+        }
+        Ok(run)
+    }
+
+    fn check_with(
+        &self,
+        blocks: &Blocks,
+        interface: Interface,
+        quick: bool,
+    ) -> Option<Result<Run>> {
+        self.0.check_with(blocks, interface, quick)
+    }
+
+    fn remembers(&self, blocks: &Blocks) -> Result<Option<bool>> {
+        self.0.remembers(blocks)
+    }
+
+    fn stacker<'a>(&self, data: &'a [u8]) -> Option<Stacker<'a>> {
+        self.0.stacker(data)
+    }
+
+    fn stacking(&self, data: &[u8]) -> Option<Stacking> {
+        let data = as_operands_file(data)?;
+        Some(stacker(&data)?.stacking())
+    }
+
+    fn stacks_at(
+        &self,
+        data: &[u8],
+        step: Step,
+        copies: usize,
+    ) -> Option<Result<(Step, u64), String>> {
+        let data = as_operands_file(data)?;
+        Some(stacker(&data)?.at(step, copies))
+    }
+
+    fn throughput(
+        &self,
+        blocks: &Blocks,
+        data: &[u8],
+        timing: &Timing,
+    ) -> Result<Option<i32>> {
+        self.0.throughput(blocks, data, timing)
+    }
+
+    fn lines(&self, blocks: &Blocks) -> Result<Interface> {
+        self.0.lines(blocks)
+    }
+
+    fn time(
+        &self,
+        blocks: &Blocks,
+        patterned: bool,
+        cancel: &std::sync::atomic::AtomicBool,
+    ) -> Result<Timing> {
+        self.0.time(blocks, patterned, cancel)
+    }
+}
+
+/// Whether copies of the 1-bit carry-save adder in `blocks` stack into a
+/// wider one; broken when no pitch makes them, and taken to when the
+/// search ran out of time, as how it stacks is then unknown.
+fn stacks(blocks: &Blocks) -> Result<()> {
+    let data = blocks.encode()?;
+    let found = CARRY_SAVE_ADDER.stacking(&data);
+    if matches!(found, Some(Stacking::Not { .. })) && budget::check().is_ok() {
+        broken!("Copies don't stack");
+    }
+    Ok(())
+}
+
+/// The file `data` with its lines' roles a carry-save adder's, as
+/// [`as_operands`] gives them, so that its copies' C and second output
+/// join into buses: a 1-bit one's lone lines may be kept as a full
+/// adder's carry in and carry out. `None` for a file that can't be read.
+fn as_operands_file(data: &[u8]) -> Option<Vec<u8>> {
+    let mut blocks = Blocks::read(data).ok()?;
+    if let Some(roles) = &mut blocks.roles {
+        let has = |role| roles.0.values().any(|&r| r == role);
+        let (c, second) = (has(Role::Operand(2)), has(Role::Output(1)));
+        for role in roles.0.values_mut() {
+            match *role {
+                Role::Control if !c => *role = Role::Operand(2),
+                Role::Status if !second => *role = Role::Output(1),
+                _ => {}
+            }
+        }
+    }
+    blocks.encode().ok()
+}
