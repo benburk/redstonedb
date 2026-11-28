@@ -428,9 +428,9 @@ pub fn time(blocks: &Blocks, cancel: &AtomicBool) -> Result<Timing> {
 }
 
 /// How often the barrel shifter in `blocks`, timed as `timing`, takes a new
-/// case, as `throughput::shortest` streams them: each case A, an amount,
-/// and a shift, its lines set as a decoder does, timed against A as works
-/// best, as a control line is. `None` when no period up to twice its
+/// case, as `throughput::controlled` streams them: each case A, an
+/// amount, and a shift, its lines set as a decoder does, each at its own
+/// tick as its timing found it. `None` when no period up to twice its
 /// slowest output keeps every result right.
 pub fn throughput(blocks: &Blocks, timing: &Timing) -> Result<Option<i32>> {
     let interface = crate::interface::read(blocks);
@@ -451,13 +451,7 @@ pub fn throughput(blocks: &Blocks, timing: &Timing) -> Result<Option<i32>> {
             })
             .collect()
     };
-    crate::simulate::throughput::controlled(
-        blocks,
-        &interface,
-        timing,
-        |port| port != shifter.a,
-        stream,
-    )
+    crate::simulate::throughput::controlled(blocks, &interface, timing, stream)
 }
 
 /// A barrel shifter's test: each shift its lines give.

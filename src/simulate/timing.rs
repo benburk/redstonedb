@@ -256,6 +256,29 @@ impl Timing {
         self.read()
     }
 
+    /// The tick input `port` of `interface` may change at, from t = 0, as
+    /// [`InputTiming::tick`] gives it: found by its port, or, in a timing
+    /// kept before ports were, by its name. `None` for an input it
+    /// doesn't time, or one no output follows.
+    pub fn tick_of(
+        &self,
+        interface: &crate::interface::Interface,
+        port: usize,
+    ) -> Option<i32> {
+        if self.inputs.iter().any(|input| input.port.is_some()) {
+            return self
+                .inputs
+                .iter()
+                .find(|input| input.port == Some(port))
+                .and_then(|input| input.tick);
+        }
+        let name = &interface.inputs.get(port)?.name;
+        self.inputs
+            .iter()
+            .find(|input| &input.name == name)
+            .and_then(|input| input.tick)
+    }
+
     /// The slowest data output's ticks, from the inputs changing or, for a
     /// register, from a read lever turning on, or for a buffer, from a
     /// write.
@@ -284,6 +307,12 @@ pub struct InputTiming {
     /// change as early as it likes.
     #[serde(default)]
     pub earliest: Option<i32>,
+    /// The input it times, by its place among the build's inputs, as
+    /// lines may share a name, as two of an ALU's operation lines may;
+    /// `None` for a timing kept before it was, or one that names its
+    /// inputs its own way.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub port: Option<usize>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -558,6 +587,7 @@ fn measured(
                 name: interface.inputs[port].name.clone(),
                 tick,
                 earliest: None,
+                port: Some(port),
             })
             .collect(),
         outputs: output_timings(interface, &together, &carried),
@@ -813,6 +843,7 @@ fn pressed_timing(
             name: interface.inputs[port].name.clone(),
             tick: Some(0),
             earliest: None,
+            port: Some(port),
         })
         .collect();
     if let Some(calculate) = bench.press {
@@ -820,6 +851,7 @@ fn pressed_timing(
             name: interface.inputs[calculate].name.clone(),
             tick: Some(offset),
             earliest: None,
+            port: Some(calculate),
         });
     }
     let mut slowest_case = cases
@@ -1616,6 +1648,51 @@ impl Stats {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{
+        interface::Interface, schem::lines::Role, simulate::bench::testing,
+    };
+
+    /// A timing of `inputs`, each its name, tick, and port if kept.
+    fn timing_of(inputs: &[(&str, i32, Option<usize>)]) -> Timing {
+        let inputs: Vec<serde_json::Value> = inputs
+            .iter()
+            .map(|&(name, tick, port)| {
+                serde_json::json!({ "name": name, "tick": tick, "port": port })
+            })
+            .collect();
+        serde_json::from_value(serde_json::json!({
+            "inputs": inputs, "outputs": [], "synced": true, "median": 0,
+            "p99": 0, "slowest": 0, "slowest_case": [], "changes": 0,
+            "patterns": false, "write": null, "data": null, "takes": "open"
+        }))
+        .expect("a timing")
+    }
+
+    /// An ALU whose two operation lines are both named `xor`, as signs may
+    /// name them, each switching at its own tick: each found by its port,
+    /// not the first of its name; a timing kept before ports were goes by
+    /// name.
+    #[test]
+    fn a_line_is_found_by_its_port_not_its_name() {
+        let interface = Interface {
+            inputs: vec![
+                testing::port("A", Role::Operand(0), 8),
+                testing::port("xor", Role::Control, 1),
+                testing::port("xor", Role::Control, 1),
+            ],
+            ..Interface::default()
+        };
+        let kept = timing_of(&[
+            ("A", 0, Some(0)),
+            ("xor", 1, Some(1)),
+            ("xor", -1, Some(2)),
+        ]);
+        assert_eq!(kept.tick_of(&interface, 1), Some(1));
+        assert_eq!(kept.tick_of(&interface, 2), Some(-1));
+        let old = timing_of(&[("A", 0, None), ("xor", 1, None)]);
+        assert_eq!(old.tick_of(&interface, 0), Some(0));
+        assert_eq!(old.tick_of(&interface, 2), Some(1));
+    }
 
     /// What changing one input alone did: its one output's one bit settled
     /// `latency` ticks after it.

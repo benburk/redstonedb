@@ -42,13 +42,8 @@ pub fn throughput(
     let widths: Vec<usize> = interface.inputs.iter().map(input_bits).collect();
     let cases = stream(&widths, CASES);
     // Each input's tick from t = 0, as the timing found it.
-    let offset: Vec<i32> = interface
-        .inputs
-        .iter()
-        .map(|port| {
-            let found = timing.inputs.iter().find(|i| i.name == port.name);
-            found.and_then(|i| i.tick).unwrap_or(0)
-        })
+    let offset: Vec<i32> = (0..interface.inputs.len())
+        .map(|port| timing.tick_of(interface, port).unwrap_or(0))
         .collect();
     let latency = read_at(timing);
     if latency.len() != interface.outputs.len() {
@@ -58,13 +53,7 @@ pub fn throughput(
     let button: Vec<bool> = (0..interface.inputs.len())
         .map(|p| circuit.is_button(p, 0))
         .collect();
-    let timed = |port: usize| {
-        let name = &interface.inputs[port].name;
-        timing
-            .inputs
-            .iter()
-            .any(|i| &i.name == name && i.tick.is_some())
-    };
+    let timed = |port: usize| timing.tick_of(interface, port).is_some();
     // A button with no tick can't be streamed.
     if (0..button.len()).any(|p| button[p] && !timed(p)) {
         return Ok(None);
@@ -81,18 +70,17 @@ fn read_at(timing: &Timing) -> Vec<i32> {
 }
 
 /// How often the build in `blocks`, timed as `timing`, takes a new case
-/// when the inputs `control` picks out choose what it does, as an ALU's
-/// operation, set as a decoder sets them: `stream` gives so many cases,
-/// each a value for every input, and the control lines are timed against
-/// the other inputs as works best, from as many ticks before them as its
-/// slowest output takes to as many after. The shortest period at any such
-/// timing; `None` when none up to twice its slowest output keeps every
-/// result right.
+/// when control lines choose what it does, as an ALU's operation, set as
+/// a decoder sets them: `stream` gives so many cases, each a value for
+/// every input, and each input, data or control, goes in at its own tick
+/// from t = 0, as the timing found it, a control line maybe before the
+/// operands, so cases follow one another pipelined as a CPU drives them.
+/// The shortest period; `None` when none up to twice its slowest output
+/// keeps every result right.
 pub(crate) fn controlled(
     blocks: &Blocks,
     interface: &interface::Interface,
     timing: &Timing,
-    control: impl Fn(usize) -> bool,
     stream: impl Fn(usize) -> Vec<Vec<Value>>,
 ) -> Result<Option<i32>> {
     let latency = read_at(timing);
@@ -101,22 +89,10 @@ pub(crate) fn controlled(
     }
     let slowest = latency.iter().copied().max().unwrap_or(1).max(1);
     let (short, long) = (stream(CASES), stream(LONG));
-    let mut best: Option<i32> = None;
-    for offset in -slowest..=slowest {
-        let offsets: Vec<i32> = (0..interface.inputs.len())
-            .map(|port| if control(port) { offset } else { 0 })
-            .collect();
-        let most = best.map_or(2 * slowest, |b| b - 1);
-        if most < 1 {
-            break;
-        }
-        let found =
-            shortest(blocks, (&short, &long), &offsets, &latency, most)?;
-        if found.is_some() {
-            best = found;
-        }
-    }
-    Ok(best)
+    let offsets: Vec<i32> = (0..interface.inputs.len())
+        .map(|port| timing.tick_of(interface, port).unwrap_or(0))
+        .collect();
+    shortest(blocks, (&short, &long), &offsets, &latency, 2 * slowest)
 }
 
 /// The shortest period, up to `most`, at which the `short` stream of cases

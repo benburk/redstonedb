@@ -797,11 +797,11 @@ pub fn remembers(blocks: &Blocks) -> Result<bool> {
 }
 
 /// How often the ALU in `blocks`, timed as `timing`, takes a new case, as
-/// `throughput::shortest` streams them: each case A and B, and one of its
-/// operations, its control lines set as a decoder does, timed against the
-/// operands as works best, as a control line is, and a carry in for an
-/// add. The shortest period at any timing of its lines; `None` when none up
-/// to twice its slowest output keeps every result right.
+/// `throughput::controlled` streams them: each case A and B, and one of
+/// its operations, its control lines set as a decoder does, and a carry
+/// in for an add, each line at its own tick as its timing found it, so
+/// an operation line may go in before the operands. `None` when no
+/// period up to twice its slowest output keeps every result right.
 pub fn throughput(blocks: &Blocks, timing: &Timing) -> Result<Option<i32>> {
     let interface = crate::interface::read(blocks);
     let alu = polarized(blocks, &interface)?;
@@ -813,7 +813,6 @@ pub fn throughput(blocks: &Blocks, timing: &Timing) -> Result<Option<i32>> {
         blocks,
         &interface,
         timing,
-        |port| alu.lines.iter().any(|&(line, _)| line == port),
         |count| streamed(&interface, &alu, &ops, count),
     )
 }
