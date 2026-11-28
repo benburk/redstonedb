@@ -168,7 +168,7 @@ pub fn nand_xnor_stacker(data: &[u8]) -> Option<Stacker<'_>> {
     super::stacks::bitwise(
         data,
         Test::NandXnor,
-        |interface| nand_xnor(interface).ok().map(|_| 0),
+        |interface| nand_xnor(interface).map(|_| 0),
         "No pitch makes copies that together give A nand B and A xnor B",
     )
 }
@@ -182,7 +182,7 @@ pub fn stacker(data: &[u8], gate: Gate) -> Option<Stacker<'_>> {
     super::stacks::bitwise(
         data,
         gate.test(),
-        move |interface| spec(interface, gate).ok().map(|_| 0),
+        move |interface| spec(interface, gate).map(|_| 0),
         &format!("No pitch makes copies that together give {pattern}"),
     )
 }

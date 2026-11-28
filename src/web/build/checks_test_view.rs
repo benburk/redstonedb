@@ -5,7 +5,7 @@
 use maud::{Markup, html};
 
 use crate::{
-    simulate::{BitCount, Report, Run, Stacking},
+    simulate::{BitCount, Report, Run, Stacking, Step, Tried},
     stack::StackDirection,
     web::{
         build::{
@@ -266,6 +266,33 @@ pub(crate) fn timing_stage(known: &Known) -> Stage {
     }
 }
 
+/// `tried`'s steps that failed for one reason as one, in the order their
+/// reasons first came: each its steps, as `1 west, 2 west and 1 up`, and its
+/// reason.
+fn alike(tried: &[Tried]) -> Vec<(String, &str)> {
+    let mut groups: Vec<(&str, Vec<Step>)> = Vec::new();
+    for t in tried {
+        match groups.iter_mut().find(|(reason, _)| *reason == t.reason) {
+            Some((_, steps)) => steps.push(t.step),
+            None => groups.push((&t.reason, vec![t.step])),
+        }
+    }
+    groups
+        .into_iter()
+        .map(|(reason, mut steps)| {
+            steps.sort_by_key(|step| (step.up, step.west));
+            let named: Vec<String> =
+                steps.iter().map(|step| step.describe()).collect();
+            let steps = match named.as_slice() {
+                [] => String::new(),
+                [one] => one.clone(),
+                [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+            };
+            (steps, reason)
+        })
+        .collect()
+}
+
 /// Whether copies of it stack into a wider one: each way they do, or why
 /// not, which holds nothing up.
 pub(crate) fn stacking_stage(known: &Known) -> Stage {
@@ -287,6 +314,14 @@ pub(crate) fn stacking_stage(known: &Known) -> Stage {
             (State::Pass, ways.join(", "))
         }
     };
+    // Every other step tried, or, when none works, every one but the
+    // last, which the summary gives; steps that failed alike as one.
+    let tried = stacking.map(Stacking::tried).unwrap_or_default();
+    let tried = match stacking {
+        Some(Stacking::Not { .. }) => &tried[..tried.len().saturating_sub(1)],
+        _ => tried,
+    };
+    let tried = alike(tried);
     Stage {
         key: "stacking",
         name: "Stacking",
@@ -294,6 +329,14 @@ pub(crate) fn stacking_stage(known: &Known) -> Stage {
         summary: summary.clone(),
         body: html! {
             p { (summary) }
+            @if !tried.is_empty() {
+                p class="mt-2 text-meta text-muted" { "Also tried" }
+                ul class="text-meta" {
+                    @for (steps, reason) in &tried {
+                        li { (steps) " apart: " (reason) }
+                    }
+                }
+            }
             p class="mt-1 text-meta text-muted" { a href="#stacking" { "How it stacks" } }
         },
     }

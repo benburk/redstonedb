@@ -401,6 +401,7 @@ fn print_stacking(stacking: &Stacking, controls: bool) {
             bits,
             cases,
             place,
+            ..
         } => println!(
             "        stacks: {copies} copies {} apart make {bits} bits{}, {}",
             step.describe(),
@@ -428,6 +429,7 @@ fn print_stacking(stacking: &Stacking, controls: bool) {
             also,
             words,
             place,
+            ..
         } => {
             let each = bits / copies;
             let places = each / place;
@@ -465,11 +467,21 @@ fn print_stacking(stacking: &Stacking, controls: bool) {
                 limit(*most)
             );
         }
-        Stacking::Not { step, reason } => println!(
+        Stacking::Not { step, reason, .. } => println!(
             "        doesn't stack{}: {reason}",
             step.map(|s| format!(" {} apart", s.describe()))
                 .unwrap_or_default()
         ),
+    }
+    // The steps closer than those that work, or, when none does, every
+    // one but the last, which the line above gives.
+    let tried = stacking.tried();
+    let shown = match stacking {
+        Stacking::Not { .. } => &tried[..tried.len().saturating_sub(1)],
+        _ => tried,
+    };
+    for t in shown {
+        println!("        not {} apart: {}", t.step.describe(), t.reason);
     }
 }
 

@@ -117,7 +117,9 @@ pub use report::{
     Action, AdderVariant, BitCount, CellControls, Counts, Design, Reading,
     Report, Run, Signal, Terms, Wrong,
 };
-pub use stacking::{Copying, Group, Stacker, Stacking, Step, Way as StackWay};
+pub use stacking::{
+    Copying, Group, Stacker, Stacking, Step, Tried, Way as StackWay,
+};
 pub use strength::{OutputStrength, Strength};
 pub use throughput::throughput;
 pub use timing::{

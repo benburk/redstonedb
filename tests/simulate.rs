@@ -1888,3 +1888,41 @@ fn a_1_wide_t_flip_flop_stacks_2_west() {
     };
     assert_eq!((step.describe().as_str(), copies), ("2 west", 9));
 }
+
+/// A build whose copies stack at no pitch keeps each step it tried and
+/// why, each said plainly: lines the copies' stack can't be read as, by
+/// the test's own words, and cases wrong, by the copies they were wrong
+/// in.
+#[test]
+fn a_stack_that_fails_says_why_at_each_step() {
+    let raw =
+        read_fixture("tests/fixtures/rca-1-vert-output-out.schem").unwrap();
+    let in_place = Purpose::InPlace {
+        standardize: false,
+        conventional: true,
+        keep_paste: false,
+        empty: true,
+    };
+    let prepared = prepare::prepare_for(&raw, in_place).unwrap();
+    let Some(Stacking::Not { tried, .. }) =
+        Test::CarrySaveAdder.stacking(&prepared.data)
+    else {
+        panic!("its copies don't stack");
+    };
+    let at = |west, up| {
+        tried
+            .iter()
+            .find(|t| t.step.west == west && t.step.up == up)
+            .map(|t| t.reason.as_str())
+    };
+    assert_eq!(
+        at(0, 4),
+        Some("30720 of 32768 cases wrong with 5 copies: every copy wrong")
+    );
+    assert!(
+        at(4, 0).is_some_and(|why| why.starts_with("Expected width 5")
+            && why.ends_with("from 5 copies")),
+        "{tried:?}"
+    );
+    assert!(tried.iter().all(|t| !t.reason.contains("missing input A")));
+}

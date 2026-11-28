@@ -69,7 +69,7 @@ pub fn stacker(data: &[u8], kind: Kind) -> Option<Stacker<'_>> {
 /// cannot share a bus. `None` when it is not of its `kind`.
 pub fn stacking(data: &[u8], kind: Kind) -> Option<Stacking> {
     let bits = stacker(data, kind)?;
-    let found = bits.search();
+    let (found, tried) = bits.search_all();
     let blocks = Blocks::read(data).ok()?;
     let (_, single) = check_on(&blocks, kind, true).ok()?;
     let taken: Vec<Way> = found
@@ -98,6 +98,7 @@ pub fn stacking(data: &[u8], kind: Kind) -> Option<Stacking> {
                 also: ways,
                 words,
                 place: 1,
+                tried,
             }
         }
         (Err(_), Some(words)) => Stacking::Registers {
@@ -109,6 +110,7 @@ pub fn stacking(data: &[u8], kind: Kind) -> Option<Stacking> {
         },
         (Err((step, reason)), None) => Stacking::Not {
             step,
+            tried,
             reason: if kind.reads() {
                 format!(
                     "{reason}; no step across its bits stacks as more words"
