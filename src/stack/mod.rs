@@ -10,9 +10,12 @@
 //! 1. Paste the first copy whole.
 //! 2. `//rstack` the box: each later copy one step further along, pasted
 //!    over the copies before it, so copies may overlap, and where they do,
-//!    the later copy's block stands, though air never replaces anything
-//!    and dust that meets joins. A build may rely on that, as a carry out
-//!    capping one copy is covered by the next.
+//!    the later copy's block stands, though air never replaces anything,
+//!    dust that meets joins, and a plain building block never replaces a
+//!    component that is a whole block, such as a target, which holds up
+//!    and covers what the building block would. A build may rely on that,
+//!    as a carry out capping one copy is covered by the next, or a copy's
+//!    floor lands on the targets the copy below ends in.
 //! 3. Only roles change, every block staying as placed: every copy's
 //!    labelled outputs and status lines but the last copy's lose theirs,
 //!    signed or not, their signs off, since the next copy takes them over,
@@ -954,8 +957,10 @@ fn labelled_outputs(blocks: &Blocks) -> Outputs {
 
 /// Puts `state` at `pos`, over what an earlier copy put there, as
 /// `//rstack` does, or a player putting back a part only the first copy
-/// keeps: dust that meets joins every way either joined. Where the two
-/// differ otherwise, `review` says so.
+/// keeps: dust that meets joins every way either joined, and a plain
+/// building block leaves a whole-block component where it is, as that
+/// does the building block's work. Where the two differ otherwise,
+/// `review` says so.
 fn place(grid: &mut HashMap<Pos, String>, pos: Pos, state: &str) {
     let placed = match grid.get(&pos) {
         Some(existing)
@@ -964,17 +969,44 @@ fn place(grid: &mut HashMap<Pos, String>, pos: Pos, state: &str) {
         {
             joined(existing, state)
         }
+        Some(existing) if holds_up(existing) && plain(state) => {
+            existing.clone()
+        }
         _ => state.to_owned(),
     };
     grid.insert(pos, placed);
+}
+
+/// Whether `state` is a building block, solid or see-through, which does
+/// nothing but hold up or cover what is beside it.
+fn plain(state: &str) -> bool {
+    matches!(
+        schem::block::block_kind(schem::short(state)),
+        Some("Solid" | "Transparent")
+    )
+}
+
+/// Whether `state` is a component that is a whole block, so it holds up
+/// dust and covers what a building block would: a target, lamp, barrel,
+/// observer, or block of redstone.
+fn holds_up(state: &str) -> bool {
+    matches!(
+        schem::block::block_kind(schem::short(state)),
+        Some("Target" | "Lamp" | "Barrel" | "Observer" | "Redstone block")
+    )
 }
 
 /// Whether `state` would replace a different block at `existing`: anything
 /// but air or the same block, though in another state of power, which the
 /// game works out again, or a building block of the same kind, solid or
 /// see-through, whatever its colour, as a copy's input block may be
-/// coloured where the copy before has a plain one.
+/// coloured where the copy before has a plain one. A plain building block
+/// over a whole-block component replaces nothing, as [`place`] keeps the
+/// component.
 fn replaces(existing: &str, state: &str) -> bool {
+    if holds_up(existing) && plain(state) {
+        return false;
+    }
     let kind = |state: &str| {
         let name = schem::short(state);
         if state == AIR
@@ -1048,5 +1080,30 @@ mod tests {
             "minecraft:repeater[delay=1,facing=west]",
             "minecraft:repeater[delay=1,facing=east]"
         ));
+    }
+
+    /// A copy's floor of plain blocks landing on the targets the copy
+    /// below ends in leaves the targets, which hold up its dust as the
+    /// floor would; a component over a building block still stands.
+    #[test]
+    fn a_plain_block_leaves_a_whole_block_component() {
+        let target = "minecraft:target[power=0]";
+        let floor = "minecraft:red_concrete";
+        for plain in [floor, "minecraft:red_stained_glass"] {
+            let mut grid = HashMap::from([([0, 0, 0], target.to_owned())]);
+            place(&mut grid, [0, 0, 0], plain);
+            assert_eq!(grid[&[0, 0, 0]], target);
+            assert!(!replaces(target, plain));
+        }
+        let mut grid = HashMap::from([([0, 0, 0], floor.to_owned())]);
+        place(&mut grid, [0, 0, 0], target);
+        assert_eq!(grid[&[0, 0, 0]], target);
+        // Dust or a torch over a target still replaces it, as they don't
+        // do a building block's work.
+        let torch = "minecraft:redstone_torch[lit=true]";
+        let mut grid = HashMap::from([([0, 0, 0], target.to_owned())]);
+        place(&mut grid, [0, 0, 0], torch);
+        assert_eq!(grid[&[0, 0, 0]], torch);
+        assert!(replaces(target, torch));
     }
 }
