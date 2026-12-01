@@ -8,10 +8,13 @@ redstonedb.com {
 
 	# Filtered and sorted lists have no end of combinations, and robots.txt
 	# asks crawlers to leave them alone. This holds to it the ones that
-	# don't listen, by their user agent; browsers are unaffected.
+	# don't listen, by their user agent; browsers are unaffected. A build's
+	# thumbnail is let through: its query only names its version, and link
+	# previews, as Discord's, fetch it by a bot's user agent.
 	@crawling_lists {
 		header_regexp User-Agent (?i)(bot|crawler|spider|slurp|scraper)
 		expression {query} != ""
+		not path /schematics/*/thumbnail.webp
 	}
 	respond @crawling_lists 403
 
