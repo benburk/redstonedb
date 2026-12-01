@@ -1,7 +1,9 @@
 # Every filtered, sorted, or searched list is the same builds again, and
 # there is no end to the ways of choosing them: crawlers are asked to keep
-# to the pages without a query, which link every build.
+# to the pages without a query, which link every build. A build's thumbnail
+# is the exception, its query only its version, as link previews fetch it.
 User-agent: *
+Allow: /schematics/*/thumbnail.webp
 Disallow: /*?
 Disallow: /similar
 Disallow: /upload
