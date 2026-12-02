@@ -305,7 +305,8 @@ pub(crate) fn flag(on: bool, term: Option<&str>) -> Markup {
     }
 }
 
-/// Who built it and when, and its file's history, folded away.
+/// Who built it, contributed, and put it on the site, the people together,
+/// then when it was built; and its file's history, folded away.
 pub(crate) fn credits(s: &Build) -> Markup {
     html! {
         section aria-labelledby="credits-heading" {
@@ -319,9 +320,6 @@ pub(crate) fn credits(s: &Build) -> Markup {
                 @if !s.credits.contributors.is_empty() {
                     (field(&plural(s.credits.contributors.len(), "Contributor"), name_badges(&s.credits.contributors)))
                 }
-                @if let Some(built) = &s.built_on {
-                    (field("Built", long_date(built)))
-                }
                 // An upload names its account, by its Minecraft name if it
                 // has one; an import names whoever ran it.
                 @match (&s.entry.uploader, &s.entry.uploader_name) {
@@ -331,6 +329,9 @@ pub(crate) fn credits(s: &Build) -> Markup {
                     _ => @if let Some(name) = &s.entry.imported_by {
                         (field("Imported by", person_badge(name, &href::search(&format!("importer:{name}")))))
                     },
+                }
+                @if let Some(built) = &s.built_on {
+                    (field("Built", long_date(built)))
                 }
             }
             details class="mt-3" {
