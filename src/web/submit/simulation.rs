@@ -405,8 +405,8 @@ async fn read_file(
 /// What uploading `data` takes out or swaps, each a sentence: the blocks
 /// `original`, as its author made it, had swapped for barrels and its
 /// trapdoors taken out; and, as the site keeps it once its lines are read
-/// as a category's, `found`, its signs taken out, and its unused blocks
-/// when it `passes`.
+/// as a category's, `found`, its signs taken out and lamps made solid
+/// blocks, and its unused blocks when it `passes`.
 fn taken_out(
     data: &[u8],
     original: Option<&[u8]>,
@@ -414,14 +414,6 @@ fn taken_out(
     passes: bool,
 ) -> Vec<String> {
     use crate::schem::Blocks;
-    let count = |file: &[u8], is: &dyn Fn(&str) -> bool| {
-        Blocks::read(file).map_or(0, |blocks| {
-            blocks
-                .iter()
-                .filter(|(_, state)| is(crate::schem::short(state)))
-                .count()
-        })
-    };
     let mut said = Vec::new();
     if let Some(original) = original {
         let trapdoors = count(original, &|name| name.ends_with("_trapdoor"));
@@ -447,14 +439,7 @@ fn taken_out(
     let Some(found) = found else {
         return said;
     };
-    let sign = |name: &str| name.ends_with("_sign");
-    let signs = count(data, &sign).saturating_sub(count(found, &sign));
-    if signs > 0 {
-        said.push(format!(
-            "{} taken out: the site names its lines itself.",
-            text::count(signs, "sign")
-        ));
-    }
+    said.extend(read_out(data, found));
     if passes {
         let buses = crate::stack::Buses::own();
         if let Ok(Some(pruned)) =
@@ -465,6 +450,40 @@ fn taken_out(
                 text::count(pruned.gone.len(), "block")
             ));
         }
+    }
+    said
+}
+
+/// How many blocks in `file` are of a kind that `is` takes, by short name.
+fn count(file: &[u8], is: &dyn Fn(&str) -> bool) -> usize {
+    crate::schem::Blocks::read(file).map_or(0, |blocks| {
+        blocks
+            .iter()
+            .filter(|(_, state)| is(crate::schem::short(state)))
+            .count()
+    })
+}
+
+/// What reading `data`'s lines as a category's, as `found` is, took out
+/// or swapped, each a sentence: its signs and its lamps.
+fn read_out(data: &[u8], found: &[u8]) -> Vec<String> {
+    let mut said = Vec::new();
+    let sign = |name: &str| name.ends_with("_sign");
+    let signs = count(data, &sign).saturating_sub(count(found, &sign));
+    if signs > 0 {
+        said.push(format!(
+            "{} taken out: the site names its lines itself.",
+            text::count(signs, "sign")
+        ));
+    }
+    let lamp = |name: &str| name == "redstone_lamp";
+    let lamps = count(data, &lamp).saturating_sub(count(found, &lamp));
+    if lamps > 0 {
+        said.push(format!(
+            "{} swapped for solid blocks, as {} only showed a signal.",
+            text::count(lamps, "lamp"),
+            if lamps == 1 { "it" } else { "they" }
+        ));
     }
     said
 }

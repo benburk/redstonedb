@@ -17,7 +17,7 @@ use crate::{
     interface::inspect,
     recognize::{bus_drivable::not_bus_drivable, matching},
     schem::{
-        self, Blocks, Pos,
+        self, Blocks, Direction, Pos,
         lines::{self, Role},
     },
     simulate,
@@ -578,7 +578,8 @@ impl Subject {
 /// is its carry out, overflow, shift out, or zero, a barrel shifter's the
 /// amount a line shifts by, and a register's or buffer's whether a line
 /// reads or writes. A sign marking a bus's least or most significant bit
-/// stays too, as its buses are read in the order it gives.
+/// stays too, as its buses are read in the order it gives. Its lamps,
+/// which only show a signal, become plain solid blocks; see [`unlit`].
 fn unlabelled(kind: Kind, data: &[u8]) -> anyhow::Result<Vec<u8>> {
     let reads_signs = matches!(
         kind,
@@ -604,7 +605,7 @@ fn unlabelled(kind: Kind, data: &[u8]) -> anyhow::Result<Vec<u8>> {
             matches!(line.trim().to_lowercase().as_str(), "lsb" | "msb")
         })
     };
-    let changes: BTreeMap<Pos, String> = blocks
+    let mut changes: BTreeMap<Pos, String> = blocks
         .signs
         .iter()
         .filter(|&(&pos, lines)| {
@@ -613,10 +614,48 @@ fn unlabelled(kind: Kind, data: &[u8]) -> anyhow::Result<Vec<u8>> {
         })
         .map(|(&pos, _)| (pos, schem::AIR.to_owned()))
         .collect();
+    changes.extend(
+        unlit(&blocks)
+            .into_iter()
+            .map(|pos| (pos, SOLID.to_owned())),
+    );
     if changes.is_empty() {
         return Ok(data.to_vec());
     }
     crate::schem::edit(data, &changes)
+}
+
+/// The solid block a lamp gives way to.
+const SOLID: &str = "minecraft:white_concrete";
+
+/// The lamps in `blocks` that may give way to a plain solid block: as
+/// redstone a lamp is one, powered and passing power on alike, and lit it
+/// only shows the signal. A lamp an observer watches stays, as it sees the
+/// lamp light, and so does one holding up an output's component, which
+/// may be what marks that output; see `docs/conventions.md`.
+fn unlit(blocks: &Blocks) -> Vec<Pos> {
+    let observed = |pos: Pos| {
+        Direction::ALL.into_iter().any(|side| {
+            let next = schem::step(pos, side);
+            let state = blocks.get(next);
+            schem::short(state) == "observer"
+                && Direction::facing(state)
+                    .is_some_and(|facing| schem::step(next, facing) == pos)
+        })
+    };
+    let holds_output = |pos: Pos| {
+        let above = schem::step(pos, Direction::Up);
+        matches!(
+            blocks.roles.as_ref().and_then(|roles| roles.get(above)),
+            Some(Role::Output(_) | Role::Status)
+        )
+    };
+    blocks
+        .iter()
+        .filter(|(_, state)| schem::short(state) == "redstone_lamp")
+        .map(|(pos, _)| pos)
+        .filter(|&pos| !observed(pos) && !holds_output(pos))
+        .collect()
 }
 
 impl Subject {
