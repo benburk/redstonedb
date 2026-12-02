@@ -233,6 +233,7 @@ async fn next_version(
     };
     let kept = verified.as_ref().unwrap_or(&checked.prepared);
     let number = versions::replace(db, id, kept, how).await?;
+    versions::set_uploaded(db, id, number, raw).await?;
     let name = format!("{}  {}", &id[..8], s.filename());
     println!("{name}: version {number}");
     // The colours its author gave it, read off the file given.

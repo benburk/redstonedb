@@ -556,6 +556,15 @@ async fn publish_checked(
     {
         versions::set_colours(db, id, 1, &colours).await?;
     }
+    // The file as its author sent it, or as near as the form carries.
+    if let Ok(id) = &stored {
+        let sent = if raw.is_empty() {
+            &upload.original.data
+        } else {
+            raw
+        };
+        versions::set_uploaded(db, id, 1, sent).await?;
+    }
     Ok(stored)
 }
 

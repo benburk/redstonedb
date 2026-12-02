@@ -50,6 +50,8 @@ async fn laid_as(
 /// may.
 pub struct Checked {
     pub prepared: Prepared,
+    /// The file as given, kept with the version as its uploader sent it.
+    pub uploaded: Vec<u8>,
     pub comparison: Comparison,
     pub refusals: Vec<String>,
     pub warnings: Vec<String>,
@@ -151,6 +153,7 @@ async fn checked(
     }
     Ok(Checked {
         prepared,
+        uploaded: file.to_vec(),
         comparison,
         refusals,
         warnings,
@@ -187,6 +190,7 @@ pub async fn merge(
         return Ok(Err(checked.refusals));
     }
     let colours = versions::colours_of(db, &from.id, number).await?;
+    let uploaded = versions::uploaded(db, &from.id, number).await?;
     // A file is held by one version at most, so `from` goes first, its file
     // and colours read already and every check passed.
     crate::store::builds::purge(db, &from.id).await?;
@@ -199,6 +203,9 @@ pub async fn merge(
     let added = versions::replace(db, &into.id, &checked.prepared, how).await?;
     if let Some(colours) = colours {
         versions::set_colours(db, &into.id, added, &colours).await?;
+    }
+    if let Some(uploaded) = uploaded {
+        versions::set_uploaded(db, &into.id, added, &uploaded).await?;
     }
     Ok(Ok(added))
 }

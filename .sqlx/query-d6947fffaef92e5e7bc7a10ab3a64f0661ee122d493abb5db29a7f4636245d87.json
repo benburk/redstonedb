@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT version, data, uploaded, colours FROM build_version\n         WHERE build_id = ? AND version <= ? ORDER BY version DESC",
+  "describe": {
+    "columns": [
+      {
+        "name": "version",
+        "ordinal": 0,
+        "type_info": "Integer"
+      },
+      {
+        "name": "data",
+        "ordinal": 1,
+        "type_info": "Blob"
+      },
+      {
+        "name": "uploaded",
+        "ordinal": 2,
+        "type_info": "Blob"
+      },
+      {
+        "name": "colours",
+        "ordinal": 3,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "d6947fffaef92e5e7bc7a10ab3a64f0661ee122d493abb5db29a7f4636245d87"
+}

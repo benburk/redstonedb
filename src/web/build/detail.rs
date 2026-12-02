@@ -133,6 +133,10 @@ pub struct Asked {
     /// The listing the page was come to from, as its colour switch carries
     /// it, the page it links to then being the referrer.
     from: Option<String>,
+    /// The version the viewer shows as its uploader sent it, chosen in
+    /// its versions list; none shows the current file as the site keeps
+    /// it.
+    version: Option<i64>,
 }
 
 /// What build `s`'s page shows of its file, `data`, with `blocks`: as its
@@ -164,6 +168,7 @@ pub async fn detail(
         panel,
         colours,
         from,
+        version,
     }): Query<Asked>,
 ) -> Result<Response, AppError> {
     let db = &state.db;
@@ -223,21 +228,19 @@ pub async fn detail(
             }
             None => false,
         };
-    // Its stored blocks, its author's, differ from the site's colours
-    // once a theme colours its roles, as for a build that follows the
-    // conventions; one kept as built shows only as built.
-    let original = coloured && crate::ingest::results::carries_roles(&data);
+    // Its author's colours are its versions' own, each shown as uploaded
+    // from its versions list; the choice here is of themes.
     let colours = ColoursShown {
         chosen: match colours {
-            Some(Colours::Original) if original => Colours::Original,
             None if other => Colours::Original,
             Some(Colours::Theme) | None if theme => Colours::Theme,
             _ => Colours::Default,
         },
-        original,
         theme,
         themeable,
     };
+    let shown_version =
+        version.filter(|n| versions.iter().any(|v| v.version == *n));
     Ok(detail_view::schematic_page(
         user_opt.as_ref(),
         &BuildPage {
@@ -250,6 +253,7 @@ pub async fn detail(
             favorited,
             colours,
             from: from.as_deref(),
+            shown_version,
         },
     )
     .into_response())

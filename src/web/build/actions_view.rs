@@ -160,7 +160,6 @@ pub(crate) fn download_dialog(s: &Build, colours: ColoursShown) -> Markup {
     let stem = filename.trim_end_matches(".schem");
     let options = [
         (Colours::Default, "Default", true),
-        (Colours::Original, "Original", colours.original),
         (Colours::Theme, "Your theme", colours.theme),
         (Colours::Custom, "Custom", colours.themeable),
     ];
@@ -179,7 +178,7 @@ pub(crate) fn download_dialog(s: &Build, colours: ColoursShown) -> Markup {
                 }
                 // Default alone is no choice, as for a build that takes no
                 // theme and keeps no other colours.
-                @if colours.original || colours.themeable {
+                @if colours.themeable && colours.chosen != Colours::Original {
                 fieldset class="field" {
                     legend class="mb-1.5 text-meta font-semibold text-muted" { "Colours" }
                     // The page's colours first; custom asks for its editor.
