@@ -178,6 +178,75 @@ pub async fn data<'e, E: SqliteExecutor<'e>>(
     .await
 }
 
+/// Build `id`'s version `version` as its uploader sent it, turned to lie
+/// as its stored file does: the file kept with it, or for a version from
+/// before one was, its stored file in the colours kept with it or with the
+/// nearest version before it the same size, as a version the site made
+/// keeps its uploader's. Carries no roles. `None` for no such version.
+pub async fn uploaded(
+    db: &SqlitePool,
+    id: &str,
+    version: i64,
+) -> anyhow::Result<Option<Vec<u8>>> {
+    let rows = sqlx::query!(
+        "SELECT version, data, uploaded, colours FROM build_version
+         WHERE build_id = ? AND version <= ? ORDER BY version DESC",
+        id,
+        version
+    )
+    .fetch_all(db)
+    .await?;
+    let Some(row) = rows.first().filter(|row| row.version == version) else {
+        return Ok(None);
+    };
+    if let Some(uploaded) = &row.uploaded {
+        return Ok(Some(uploaded.clone()));
+    }
+    let size =
+        |data: &[u8]| crate::schem::Blocks::read(data).ok().map(|b| b.size);
+    let own = size(&row.data);
+    let colours: Option<crate::recognize::colouring::Colouring> = rows
+        .iter()
+        .take_while(|other| size(&other.data) == own)
+        .find_map(|other| serde_json::from_str(other.colours.as_deref()?).ok());
+    let data = match colours {
+        Some(colours) => {
+            crate::recognize::colouring::apply(&row.data, &colours)?
+        }
+        None => row.data.clone(),
+    };
+    Ok(Some(data))
+}
+
+/// Keeps `file` as build `id`'s version `version` as its uploader sent
+/// it, turned to lie as the version's stored file does and without any
+/// roles it carries; see [`uploaded`].
+pub async fn set_uploaded(
+    db: &SqlitePool,
+    id: &str,
+    version: i64,
+    file: &[u8],
+) -> anyhow::Result<()> {
+    let Some(stored) = data(db, id, version).await? else {
+        return Ok(());
+    };
+    let file = crate::schem::lines::without(file)?;
+    let laid = tokio::task::spawn_blocking(move || {
+        crate::recognize::colouring::laid_like(&file, &stored)
+    })
+    .await??;
+    sqlx::query!(
+        "UPDATE build_version SET uploaded = ?
+         WHERE build_id = ? AND version = ?",
+        laid,
+        id,
+        version
+    )
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
 /// Keeps `colours` as the colours the author of build `id`'s version
 /// `version` gave its building blocks.
 pub async fn set_colours<'e, E: SqliteExecutor<'e>>(
@@ -398,6 +467,26 @@ pub async fn replace(
     how: Replacing<'_>,
 ) -> Result<i64, sqlx::Error> {
     let (data, roles) = (stored(file)?, roles_json(file));
+    // As its uploader sent it, before the file it is worked out from is
+    // replaced: what a version the site makes keeps, and what one changed
+    // in place keeps when it has none of its own yet.
+    let newest = sqlx::query!(
+        r#"SELECT version, uploaded IS NOT NULL as "kept!: bool"
+         FROM build_version WHERE build_id = ? ORDER BY version DESC"#,
+        id
+    )
+    .fetch_optional(db)
+    .await?;
+    let by_site = matches!(
+        how,
+        Replacing::NextVersion { added_by: Some(by), .. } if by == REDSTONEDB
+    );
+    let carried = match &newest {
+        Some(row) if by_site || !row.kept => uploaded(db, id, row.version)
+            .await
+            .map_err(|err| sqlx::Error::Protocol(format!("{err:#}")))?,
+        _ => None,
+    };
     let mut tx = db.begin().await?;
     let current = sqlx::query_scalar!(
         r#"SELECT coalesce(max(version), 0) as "version!: i64"
@@ -414,11 +503,12 @@ pub async fn replace(
             restores,
         } => {
             let version = current + 1;
+            let uploaded = carried.as_ref().filter(|_| by_site);
             sqlx::query!(
                 "INSERT INTO build_version
                     (build_id, version, data, sha256, added_by,
-                    added_from, note, roles, restores)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    added_from, note, roles, restores, uploaded)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 id,
                 version,
                 data,
@@ -427,7 +517,8 @@ pub async fn replace(
                 added_from,
                 note,
                 roles,
-                restores
+                restores,
+                uploaded
             )
             .execute(&mut *tx)
             .await?;
@@ -439,13 +530,15 @@ pub async fn replace(
             sqlx::query!(
                 "UPDATE build_version SET data = ?,
                     needs = iif(sha256 = ?, needs, NULL), sha256 = ?,
-                    roles = coalesce(?, iif(sha256 = ?, roles, NULL))
+                    roles = coalesce(?, iif(sha256 = ?, roles, NULL)),
+                    uploaded = coalesce(uploaded, ?)
                  WHERE build_id = ? AND version = ?",
                 data,
                 file.sha256,
                 file.sha256,
                 roles,
                 file.sha256,
+                carried,
                 id,
                 current
             )

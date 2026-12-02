@@ -85,6 +85,8 @@ pub enum File<'a> {
         /// The number it would have.
         version: i64,
         note: &'a str,
+        /// The file as its uploader chose it, base64, kept with the version.
+        original: &'a str,
     },
 }
 
@@ -485,8 +487,9 @@ fn details_form(user: &User, page: &DetailsPage) -> Markup {
                     input type="hidden" name="original" value=(original);
                     input type="hidden" name="as_built" value="yes";
                 }
-                File::Version { s, data, note, .. } => {
+                File::Version { s, data, note, original, .. } => {
                     input type="hidden" name="data" value=(data);
+                    input type="hidden" name="original" value=(original);
                     // An off-list build's is as built.
                     @if crate::category::Category::find(&page.choices.categories, &s.category).is_none() {
                         input type="hidden" name="as_built" value="yes";

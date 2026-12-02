@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT version, uploaded IS NOT NULL as \"kept!: bool\"\n         FROM build_version WHERE build_id = ? ORDER BY version DESC",
+  "describe": {
+    "columns": [
+      {
+        "name": "version",
+        "ordinal": 0,
+        "type_info": "Integer"
+      },
+      {
+        "name": "kept!: bool",
+        "ordinal": 1,
+        "type_info": "Null"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "80fdbdd648396a68d30d45de4c957a25748737226cc6e4918b2e13c930e375f1"
+}

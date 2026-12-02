@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO build_version\n                    (build_id, version, data, sha256, added_by,\n                    added_from, note, roles, restores, uploaded)\n                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 10
+    },
+    "nullable": []
+  },
+  "hash": "1a639b61202fec01aadeac7fc4aabc0d91a4050180d8f5e29525f408a12d8fc8"
+}

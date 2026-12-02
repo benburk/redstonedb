@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE build_version SET data = ?,\n                    needs = iif(sha256 = ?, needs, NULL), sha256 = ?,\n                    roles = coalesce(?, iif(sha256 = ?, roles, NULL)),\n                    uploaded = coalesce(uploaded, ?)\n                 WHERE build_id = ? AND version = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 8
+    },
+    "nullable": []
+  },
+  "hash": "ecb072a18e98dadf2af7586bd0d206373af53b4973d06f9f911af9f9070596f9"
+}

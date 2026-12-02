@@ -88,7 +88,8 @@ pub async fn save(
     let form = Form::read(&posted.pairs);
     let note: String = posted.get("note").trim().chars().take(500).collect();
     // A new version, when the page carried one, is checked again first.
-    let checked = match attached(db, &s, posted.get("data")).await {
+    let sent = (posted.get("data"), posted.get("original"));
+    let checked = match attached(db, &s, sent).await {
         Ok(checked) => checked,
         Err(message) => {
             let view = EditView {
@@ -164,7 +165,10 @@ pub async fn save(
             note: Some(note.as_str()).filter(|note| !note.is_empty()),
             restores: None,
         };
-        versions::replace(db, &id, prepared, how).await?;
+        let added = versions::replace(db, &id, prepared, how).await?;
+        if let Some(checked) = &checked {
+            versions::set_uploaded(db, &id, added, &checked.uploaded).await?;
+        }
         tracing::info!(id, by = user.username, ip, "new version");
     }
     // A new file, category, or width may call for a test, or another.
@@ -236,9 +240,10 @@ pub async fn checked(
     let pairs = &done.pairs;
     let form = Form::read(pairs);
     let note: String = sent(pairs, "note").trim().chars().take(500).collect();
+    let carried = (sent(pairs, "data"), sent(pairs, "original"));
     let waiting = match &done.checked {
         Ok(_) => None,
-        Err(_) => attached(db, &s, sent(pairs, "data")).await.ok().flatten(),
+        Err(_) => attached(db, &s, carried).await.ok().flatten(),
     };
     let (checked, refused) = match &done.checked {
         Ok(checked) => (Some(checked), None),
@@ -278,12 +283,13 @@ pub async fn check_progress(
 }
 
 /// The new version an edit page carried in `data`, base64, checked against
-/// build `s`; none for an empty `data`. The `Err` says the file cannot be
-/// read, for the page to ask for it again.
+/// build `s`, keeping `original`, base64, the file as its uploader chose
+/// it, when carried; none for an empty `data`. The `Err` says the file
+/// cannot be read, for the page to ask for it again.
 async fn attached(
     db: &SqlitePool,
     s: &Build,
-    data: &str,
+    (data, original): (&str, &str),
 ) -> Result<Option<Checked>, String> {
     if data.is_empty() {
         return Ok(None);
@@ -292,9 +298,15 @@ async fn attached(
         Ok(data) => check_version(db, s, &data, false).await,
         Err(_) => Err(anyhow::anyhow!("file arrived incomplete")),
     };
-    checked
-        .map(Some)
-        .map_err(|err| format!("New version can't be read: {err:#}"))
+    let mut checked =
+        checked.map_err(|err| format!("New version can't be read: {err:#}"))?;
+    // Checked again from the file prepared, it keeps the one chosen.
+    if let Ok(original) = STANDARD.decode(original)
+        && !original.is_empty()
+    {
+        checked.uploaded = original;
+    }
+    Ok(Some(checked))
 }
 
 /// Checks and stores `user`'s edit of build `s`, with the new version
@@ -427,9 +439,10 @@ pub(in crate::web) async fn show_edit(
     let simulation = results::current(db, s).await?;
     let stored = Form::of(s);
     // What the page shows is the new file's, when one is waiting.
-    let (encoded, stored_blocks);
+    let (encoded, original, stored_blocks);
     let (file, blocks) = if let Some(new) = &new_file {
         encoded = STANDARD.encode(&new.checked.prepared.data);
+        original = STANDARD.encode(&new.checked.uploaded);
         let file = File::Version {
             s,
             data: &encoded,
@@ -438,6 +451,7 @@ pub(in crate::web) async fn show_edit(
             warnings: &new.checked.warnings,
             version: versions.first().map_or(1, |v| v.version) + 1,
             note: new.note,
+            original: &original,
         };
         (file, Some(&new.checked.prepared.blocks))
     } else {

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE build_version SET uploaded = ?\n         WHERE build_id = ? AND version = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "7f019eb552adfcdd67141a72e8445eb0c76ac13ee47aeddff68673fc27258bd6"
+}

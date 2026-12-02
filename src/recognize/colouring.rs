@@ -110,6 +110,46 @@ pub fn read(
     )))
 }
 
+/// The author's file `original` turned and mirrored to lie as the stored
+/// file `stored` does: the way whose blocks, at the best place within it,
+/// differ in kind from the fewest of the stored file's. As it is, when no
+/// way holds the stored file's box.
+pub fn laid_like(original: &[u8], stored: &[u8]) -> Result<Vec<u8>> {
+    let stored = Blocks::read(stored)?;
+    let mut best: Option<(usize, Vec<u8>)> = None;
+    for mirrored in [false, true] {
+        for quarters in 0..4 {
+            let data = turn::turned(original, Turn { mirrored, quarters })?;
+            let turned = Blocks::read(&data)?;
+            let room = [0, 1, 2].map(|i| turned.size[i] - stored.size[i]);
+            if room.iter().any(|&r| r < 0) {
+                continue;
+            }
+            let mut fewest = usize::MAX;
+            for dx in 0..=room[0] {
+                for dy in 0..=room[1] {
+                    for dz in 0..=room[2] {
+                        let differ = stored
+                            .iter()
+                            .filter(|&(pos, state)| {
+                                let [x, y, z] = pos;
+                                let theirs =
+                                    turned.get([x + dx, y + dy, z + dz]);
+                                kind(theirs) != kind(state)
+                            })
+                            .count();
+                        fewest = fewest.min(differ);
+                    }
+                }
+            }
+            if best.as_ref().is_none_or(|(n, _)| fewest < *n) {
+                best = Some((fewest, data));
+            }
+        }
+    }
+    Ok(best.map_or_else(|| original.to_vec(), |(_, data)| data))
+}
+
 /// Where the author's `turned` file, its place for each stored position
 /// `at`, holds another kind of block than `stored`, as lines saying so,
 /// with any block it has outside the stored build's box.
