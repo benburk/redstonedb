@@ -3,7 +3,7 @@
 //! matching reads the kind and by its probe where not, each judged by the
 //! kind's own test, its signs taken out but those the test reads; and,
 //! when none holds, the fault to show and the file carrying the closest
-//! try's roles.
+//! try's roles, its signs taken out as that kind's are.
 
 use crate::interface::problem::{Problem, Rule};
 use std::collections::BTreeMap;
@@ -27,7 +27,8 @@ use crate::{
 /// What the check by function makes of an uploaded file: the file carrying
 /// its roles, see [`crate::schem::lines`], always: those of the category
 /// it is recognized as; when none, the closest try's, when that try ran
-/// and got cases wrong, so its test shows which; else those its shape
+/// and got cases wrong, so its test shows which, its signs taken out as
+/// a build found as that kind has them; else those its shape
 /// gives it, see [`shaped`]. So every step after reads its lines from the
 /// roles, however the file is turned, and none guesses them again. Then
 /// what was found, and what only its author can put right. Its blocks keep
@@ -327,12 +328,17 @@ fn laid(
             .map(Fault::problem)
             .filter(|problem| !problem.message.is_empty()),
     );
-    // The file with the roles of the try whose fault is shown, when it ran;
-    // else, as `unrecognized` gives it, those of its shape.
+    // The file with the roles of the try whose fault is shown, when it ran,
+    // less its signs as a build found as that kind is, its lines read as
+    // the kind's; else, as `unrecognized` gives it, those of its shape.
+    let closest = faults
+        .iter()
+        .find(|(_, f)| shown.is_some_and(|shown| std::ptr::eq(f, shown)))
+        .and_then(|(kind, fault)| Some((*kind, fault.file()?)));
     let unrecognized = subject.unrecognized(problems);
-    Ok(match shown.and_then(Fault::file) {
-        Some(closest) => Recognition {
-            file: closest.to_vec(),
+    Ok(match closest {
+        Some((kind, closest)) => Recognition {
+            file: unlabelled(kind, closest)?,
             read: true,
             ..unrecognized
         },
@@ -566,7 +572,7 @@ impl Subject {
 }
 
 /// The file in `data`, carrying the roles probing found, found to be a
-/// `kind`, less its signs: the site names its lines itself. A sign on a
+/// `kind` or read as one whose test got cases wrong, less its signs: the site names its lines itself. A sign on a
 /// control or status line stays where its kind's test reads what it says,
 /// as an ALU's names the operations a line chooses and which status line
 /// is its carry out, overflow, shift out, or zero, a barrel shifter's the

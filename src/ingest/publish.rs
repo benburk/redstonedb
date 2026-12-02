@@ -120,9 +120,10 @@ pub fn with_roles(data: &[u8], category: &str) -> Result<Vec<u8>> {
 
 /// The file in `data` carrying the roles probing finds for its inputs and
 /// outputs, as an upload's are, for a build meant as one of a standard
-/// category: its inputs are its levers
-/// and buttons, whatever colour they sit on. Any other build, or one
-/// probing doesn't recognize, as it is.
+/// category: its inputs are its levers and buttons, whatever colour they
+/// sit on, and its signs are taken out as probing takes them out, whether
+/// its test passes or its lines are only read as the category's, getting
+/// cases wrong. Any other build, or one probing doesn't read, as it is.
 pub async fn probed(data: &[u8], meant: &str) -> Result<Vec<u8>> {
     if !category::listed(meant) {
         return Ok(data.to_vec());
@@ -131,7 +132,7 @@ pub async fn probed(data: &[u8], meant: &str) -> Result<Vec<u8>> {
     // Probing simulates, so off the async threads.
     let coloured = tokio::task::spawn_blocking(move || {
         match crate::recognize::probe::recognize_as(&data, Some(&meant)) {
-            Ok(recognition) if recognition.found.is_some() => recognition.file,
+            Ok(recognition) if recognition.read => recognition.file,
             // One the simulator can't run, as with a block it doesn't
             // model, isn't recognized either.
             _ => data,
