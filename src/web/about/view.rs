@@ -124,8 +124,8 @@ pub fn recognized(viewer: Option<&User>) -> Markup {
                     "and shows each line in its colour, whatever blocks you built with. It takes your signs out, "
                     "as it names each line itself, but keeps those on control lines that say what a line does: "
                     "an ALU's operations and status lines, a barrel shifter's amounts, and a register's reads and writes. "
-                    "It takes out trapdoors too, which only show an output flipping, and says what it took out "
-                    "when you upload."
+                    "It takes out trapdoors, which only show an output flipping, makes lamps plain solid blocks unless "
+                    "one marks an output or an observer watches it, and says what it changed when you upload."
                 }
                 h2 class={ (SECTION_TITLE) " mt-8 mb-2" } { "Inputs and outputs" }
                 (rule(
