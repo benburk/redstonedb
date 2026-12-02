@@ -383,7 +383,7 @@ async fn read_file(
         None => Vec::new(),
     };
     let found = match recognition {
-        Some(Ok(r)) if r.found.is_some() => Some(r.file),
+        Some(Ok(r)) if r.read => Some(r.file),
         _ => None,
     };
     let kept = tokio::task::spawn_blocking({
@@ -404,8 +404,9 @@ async fn read_file(
 
 /// What uploading `data` takes out or swaps, each a sentence: the blocks
 /// `original`, as its author made it, had swapped for barrels and its
-/// trapdoors taken out; and, as the site keeps it once recognized,
-/// `found`, its signs taken out, and its unused blocks when it `passes`.
+/// trapdoors taken out; and, as the site keeps it once its lines are read
+/// as a category's, `found`, its signs taken out, and its unused blocks
+/// when it `passes`.
 fn taken_out(
     data: &[u8],
     original: Option<&[u8]>,

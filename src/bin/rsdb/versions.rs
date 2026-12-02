@@ -54,17 +54,24 @@ pub(super) async fn reread(db: &SqlitePool, id: &str) -> Result<()> {
     refile(db, &s, &stored, false).await
 }
 
-/// Prepares `file` as build `s`'s file, standardized if asked, as an
-/// upload's is, keeping where it pastes if the build does: puts it in place
-/// of the current version if it, its facts, or its size differ from what
-/// is stored, saying what changed. No version is added and nothing is
-/// compared.
+/// Prepares `file` as build `s`'s file, standardized if asked, probed for
+/// its roles first as an upload's is, keeping where it pastes if the build
+/// does: puts it in place of the current version if it, its facts, or its
+/// size differ from what is stored, saying what changed. No version is
+/// added and nothing is compared.
 async fn refile(
     db: &SqlitePool,
     s: &Build,
     file: &[u8],
     standardize: bool,
 ) -> Result<()> {
+    let probed;
+    let file = if standardize {
+        probed = publish::probed(file, &s.category).await?;
+        &probed
+    } else {
+        file
+    };
     let prepared = prepare::prepare_for(file, Purpose::of(s, standardize))?;
     let facts = &prepared.facts;
     let stored = (
