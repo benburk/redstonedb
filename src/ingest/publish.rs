@@ -97,7 +97,26 @@ pub async fn kept(
     Ok(match (unrecognized, &upload.standard) {
         (Err(message), _) => Err(message),
         (Ok(Some(why)), Ok(standard)) if why.mostly_right() => {
-            Ok(Kept::Failing(why, Box::new(rewrapped(standard)?)))
+            // Its reason told on the lines probing as the category reads,
+            // which a sign naming a line no longer names.
+            let Some(read) = read_as(&upload.original.data, category).await?
+            else {
+                return Ok(Ok(Kept::Failing(
+                    why,
+                    Box::new(rewrapped(standard)?),
+                )));
+            };
+            let again =
+                details::unrecognized(listed, details::Candidate::of(&read))
+                    .await;
+            match again {
+                Ok(Some(again)) if again.mostly_right() => {
+                    Ok(Kept::Failing(again, Box::new(rewrapped(&read)?)))
+                }
+                // Read as the category, it is one.
+                Ok(None) => Ok(Kept::Standard(Box::new(rewrapped(&read)?))),
+                _ => Ok(Kept::Failing(why, Box::new(rewrapped(standard)?))),
+            }
         }
         (Ok(Some(why)), _) => Ok(Kept::Unverified(why)),
         (Ok(None), Ok(standard)) => {
@@ -105,6 +124,20 @@ pub async fn kept(
         }
         (Ok(None), Err(_)) => Ok(Kept::Original),
     })
+}
+
+/// The file in `data` probed as a build of `category`, its lines read as
+/// that category's though its test gets cases wrong, standardized and
+/// turned as a recognized build's is: its signs taken out and lamps made
+/// solid blocks as probing does, which reading it as no category in
+/// particular may not, another category's try being the one it shows.
+/// `None` when probing reads it as none.
+async fn read_as(data: &[u8], category: &str) -> Result<Option<Prepared>> {
+    let probed = probed(data, category).await?;
+    if probed == data {
+        return Ok(None);
+    }
+    Ok(prepare_for(&probed, Purpose::Standard { keep_paste: false }).ok())
 }
 
 /// The file in `data`, a build's of `category`, carrying the roles of its
