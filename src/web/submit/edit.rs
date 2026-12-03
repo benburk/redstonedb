@@ -184,11 +184,13 @@ async fn chosen_version(
     s: &Build,
     file: &[u8],
 ) -> Result<Checked, String> {
-    // A listed build that follows the conventions is kept standardized;
-    // one unverified or off the list as built, until a version it is
-    // recognized by verifies it.
+    // A listed build that follows the conventions is kept standardized, as
+    // is one failing its test; one otherwise unverified, or off the list,
+    // as built, until a version it is recognized by verifies it.
     let listed = s.kind().is_some();
-    let standardize = s.file.conventional && listed && s.unverified.is_none();
+    let standardize = s.file.conventional
+        && listed
+        && s.unverified.as_ref().is_none_or(|why| why.wrong);
     check_version(db, s, file, standardize)
         .await
         .map_err(|err| format!("File can't be read: {err:#}"))
@@ -357,7 +359,10 @@ async fn version_kept(
         return Ok(Some(verified));
     }
     let evaluated = category::behaviour(&listed.name).evaluated;
-    if evaluated && prepared.conventional && s.unverified.is_none() {
+    if evaluated
+        && prepared.conventional
+        && s.unverified.as_ref().is_none_or(|why| why.wrong)
+    {
         return Ok(Some(prepare::rewrapped(prepared)?));
     }
     Ok(None)

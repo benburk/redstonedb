@@ -51,6 +51,12 @@ pub enum Kept {
     /// Standardized and turned to lie the standard way, as a build
     /// recognized as its category is kept.
     Standard(Box<Prepared>),
+    /// Standardized and turned as a recognized build is, unverified as its
+    /// category, for this reason, which its test gave, running on the
+    /// lines read and getting at most half its cases wrong: read so surely
+    /// as the category its file is kept as a passing one's is, showing
+    /// what was tested; see [`Reason::mostly_right`].
+    Failing(Reason, Box<Prepared>),
     /// As built, unverified as its category, one the site recognizes
     /// builds of, for this reason.
     Unverified(Reason),
@@ -59,8 +65,9 @@ pub enum Kept {
 }
 
 /// Which of `upload`'s files a build given as `category` keeps: the
-/// standard one when it is recognized as that category, a standard one;
-/// else the original. The `Err` says it could not be simulated.
+/// standard one when it is recognized as that category, a standard one,
+/// or its test runs on it and gets at most half its cases wrong; else the
+/// original. The `Err` says it could not be simulated.
 pub async fn kept(
     categories: &[Category],
     category: &str,
@@ -89,6 +96,9 @@ pub async fn kept(
     };
     Ok(match (unrecognized, &upload.standard) {
         (Err(message), _) => Err(message),
+        (Ok(Some(why)), Ok(standard)) if why.mostly_right() => {
+            Ok(Kept::Failing(why, Box::new(rewrapped(standard)?)))
+        }
         (Ok(Some(why)), _) => Ok(Kept::Unverified(why)),
         (Ok(None), Ok(standard)) => {
             Ok(Kept::Standard(Box::new(rewrapped(standard)?)))

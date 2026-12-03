@@ -55,13 +55,25 @@ async fn an_unrecognized_build_keeps_its_own_blocks_unverified() {
         ),
         "an adder passed for a multiplier"
     );
+}
+
+/// A build whose test runs on the lines read and gets a few cases wrong,
+/// 36 of 242, is kept standardized, as a recognized one is, showing what
+/// was tested, but unverified, failing; an adder filed as a multiplier,
+/// getting nearly every case wrong, is kept as built, above.
+#[tokio::test]
+#[ignore = "measures whole builds: just test-full"]
+async fn a_failing_build_is_kept_standardized_unverified() {
+    let categories = Category::all();
     let failing = Upload::read(&common::fixture("cca-8-dust-out")).unwrap();
-    let Ok(Kept::Unverified(why)) =
+    let Ok(Kept::Failing(why, file)) =
         publish::kept(&categories, "adder", &failing).await.unwrap()
     else {
-        panic!("a failing adder was recognized");
+        panic!("a failing adder was not kept standardized");
     };
+    assert!(why.mostly_right());
     assert!(why.contains("cases wrong: A="), "{why}");
+    assert!(file.conventional);
 }
 
 #[tokio::test]

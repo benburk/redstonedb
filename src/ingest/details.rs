@@ -347,7 +347,11 @@ pub async fn unrecognized(
                 _ => Ok(None),
             }
         }
-        Report::Ran(run) => Ok(Some(Reason::failing(run.wrong_cases()))),
+        Report::Ran(run) => Ok(Some(Reason::failing_in(
+            run.wrong_cases(),
+            run.wrong,
+            run.cases,
+        ))),
         // A block the simulator does not model, as a piston.
         Report::Skipped { reason } => {
             off(reason.trim().trim_end_matches('.').to_owned())

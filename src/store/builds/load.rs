@@ -138,6 +138,7 @@ async fn load(
             let unverified = row.unverified.map(|why| Reason {
                 why,
                 wrong: row.unverified_wrong,
+                share: None,
             });
             let status = Status::of(
                 row.outcome.as_deref(),

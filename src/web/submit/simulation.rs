@@ -273,7 +273,7 @@ async fn cases(
         .filter(|o| !o.is_empty())
         .and_then(|o| STANDARD.decode(o).ok());
     let passes = report.as_ref().is_some_and(Report::passed);
-    let file = read_file(&data, &category, recognition, original, passes).await;
+    let file = read_file(&data, &category, recognition, original).await;
     let why = match &filing {
         Some(Filing::Unverified(why)) => Some(&**why),
         _ => None,
@@ -366,14 +366,13 @@ fn lined(
 /// lines, its blocks, and, for a category the site recognizes, what keeps
 /// it from being one, as a stored build's page re-reads it; and what
 /// uploading it takes out or swaps, from `original`, the file as its
-/// author made it, when the form carries it, its unused blocks only when
-/// it `passes`.
+/// author made it, when the form carries it, its unused blocks too once
+/// its lines are read, passing or not.
 async fn read_file(
     data: &[u8],
     category: &str,
     recognition: Option<Result<Recognition, String>>,
     original: Option<Vec<u8>>,
-    passes: bool,
 ) -> Result<FileRead, String> {
     let blocks =
         crate::schem::Blocks::read(data).map_err(|err| err.to_string())?;
@@ -388,7 +387,7 @@ async fn read_file(
     };
     let kept = tokio::task::spawn_blocking({
         let data = data.to_vec();
-        move || taken_out(&data, original.as_deref(), found.as_deref(), passes)
+        move || taken_out(&data, original.as_deref(), found.as_deref())
     })
     .await
     .map_err(|err| err.to_string())?;
@@ -405,13 +404,12 @@ async fn read_file(
 /// What uploading `data` takes out or swaps, each a sentence: the blocks
 /// `original`, as its author made it, had swapped for barrels and its
 /// trapdoors taken out; and, as the site keeps it once its lines are read
-/// as a category's, `found`, its signs taken out and lamps made solid
-/// blocks, and its unused blocks when it `passes`.
+/// as a category's, `found`, passing or not, its signs taken out, lamps
+/// made solid blocks, and unused blocks taken out.
 fn taken_out(
     data: &[u8],
     original: Option<&[u8]>,
     found: Option<&[u8]>,
-    passes: bool,
 ) -> Vec<String> {
     use crate::schem::Blocks;
     let mut said = Vec::new();
@@ -440,16 +438,13 @@ fn taken_out(
         return said;
     };
     said.extend(read_out(data, found));
-    if passes {
-        let buses = crate::stack::Buses::own();
-        if let Ok(Some(pruned)) =
-            crate::recognize::roles::prune(found, &[], buses)
-        {
-            said.push(format!(
-                "{} no part of its circuit uses taken out.",
-                text::count(pruned.gone.len(), "block")
-            ));
-        }
+    let buses = crate::stack::Buses::own();
+    if let Ok(Some(pruned)) = crate::recognize::roles::prune(found, &[], buses)
+    {
+        said.push(format!(
+            "{} no part of its circuit uses taken out.",
+            text::count(pruned.gone.len(), "block")
+        ));
     }
     said
 }

@@ -444,7 +444,8 @@ pub async fn publish_suggested(
 /// What the site will keep of an upload, shown before it is published,
 /// so its uploader sees the build as it will be: its file as recognized,
 /// its signs and trapdoors out but those its test reads, its unused blocks
-/// out when it passes, in the site's default theme, base64. Its checks'
+/// out once its lines are read, passing or not, in the site's default
+/// theme, base64. Its checks'
 /// File stage says what came out. `None` for a build the site can't read,
 /// whose roles are only its shape's, which is shown as it came, in its
 /// author's colours.
@@ -453,18 +454,13 @@ async fn as_kept(recognition: &probe::Recognition) -> Option<String> {
         return None;
     }
     let read = recognition.file.clone();
-    let passes = recognition.found.is_some();
     tokio::task::spawn_blocking(move || {
         if !crate::ingest::results::carries_roles(&read) {
             return None;
         }
         let buses = crate::stack::Buses::own();
-        let file = passes
-            .then(|| {
-                crate::recognize::roles::prune(&read, &[], buses)
-                    .ok()
-                    .flatten()
-            })
+        let file = crate::recognize::roles::prune(&read, &[], buses)
+            .ok()
             .flatten()
             .map_or(read, |pruned| pruned.file);
         let palette = crate::recognize::palette::Palette::default();
@@ -527,6 +523,10 @@ async fn publish_checked(
     };
     let prepared = match &kept {
         Kept::Standard(file) => file,
+        Kept::Failing(why, file) => {
+            given.unverified = Some(why.clone());
+            file
+        }
         Kept::Unverified(why) => {
             given.unverified = Some(why.clone());
             &upload.original
