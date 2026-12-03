@@ -531,18 +531,21 @@ async fn timed(
     Ok(Some(report))
 }
 
-/// For a recognized build whose test passes, as once it is uploaded: for
-/// a recognized build, see `category::Facts::listed_as`, its unused blocks taken
-/// out, as a new version once compiling it shows the circuit unchanged;
-/// then its needs kept, as [`keep_needs`] keeps them. Any other build is
-/// left as it came.
+/// For a build kept to the conventions whose test ran, as once it is
+/// uploaded, passing or getting cases wrong: for a recognized build, see
+/// `category::Facts::listed_as`, its unused blocks taken out, in its
+/// version's place once compiling it shows the circuit unchanged; then its
+/// needs kept, as [`keep_needs`] keeps them. Any other build is left as it
+/// came.
 pub async fn finish(db: &SqlitePool, id: &str) -> Result<()> {
     let s = builds::get(db, id).await?.context("no such schematic")?;
-    // Any build the site reads is shown in a theme, passing or not; only
-    // one that passes, kept to the conventions, has its unused blocks out.
-    if !s.evaluated()
-        || !current(db, &s).await?.is_some_and(|report| report.passed())
-    {
+    // Any build the site reads is shown in a theme, passing or not; one
+    // its test ran on, kept to the conventions, has its unused blocks out
+    // too, failing or not, so it shows what was tested and a fix need
+    // touch nothing else. Taking out only blocks that hold and pass
+    // nothing, proved by compiling it, needs no test to pass.
+    let ran = matches!(current(db, &s).await?, Some(Report::Ran(_)));
+    if !s.file.conventional || !ran {
         return keep_needs(db, id).await;
     }
     let data = current_file(db, &s).await?;

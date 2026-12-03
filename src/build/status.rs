@@ -13,6 +13,9 @@ use crate::build::tag;
 pub struct Reason {
     pub why: String,
     pub wrong: bool,
+    /// How many of its test's cases it got wrong, and of how many, when its
+    /// test just ran; not kept, so `None` for a reason read back.
+    pub share: Option<(u64, u64)>,
 }
 
 impl Reason {
@@ -21,6 +24,7 @@ impl Reason {
         Reason {
             why: why.into(),
             wrong: false,
+            share: None,
         }
     }
 
@@ -29,7 +33,30 @@ impl Reason {
         Reason {
             why: why.into(),
             wrong: true,
+            share: None,
         }
+    }
+
+    /// A reason its test gave, running and getting `wrong` of its `cases`
+    /// wrong.
+    pub fn failing_in(
+        why: impl Into<String>,
+        wrong: u64,
+        cases: u64,
+    ) -> Reason {
+        Reason {
+            share: Some((wrong, cases)),
+            ..Reason::failing(why)
+        }
+    }
+
+    /// Whether its test ran and got at most half its cases wrong: its lines
+    /// read surely enough as its category's that the build is that, only
+    /// broken, as a build of another category filed under it gets nearly
+    /// every case wrong.
+    pub fn mostly_right(&self) -> bool {
+        self.share
+            .is_some_and(|(wrong, cases)| cases > 0 && wrong * 2 <= cases)
     }
 }
 
