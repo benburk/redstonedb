@@ -88,13 +88,7 @@ impl Op {
     /// The operation a word on a control line's sign names, such as shr
     /// for `rsh`; `None` for any other word.
     pub fn named(word: &str) -> Option<Op> {
-        let word = match word {
-            "rsh" | "lsr" | "srl" => "shr",
-            "lsh" | "lsl" | "sll" => "shl",
-            "sra" => "asr",
-            "subtract" => "sub",
-            other => other,
-        };
+        let word = crate::interface::operation(word)?;
         Op::ALL.into_iter().find(|op| op.name() == word)
     }
 
