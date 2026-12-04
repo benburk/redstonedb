@@ -587,16 +587,8 @@ async fn publish_checked(
     {
         builds::set_public(db, id, false).await?;
     }
-    // The colours its author gave it, read off the file they sent.
-    if let Ok(id) = &stored
-        && !raw.is_empty()
-        && let Ok(Ok(colours)) =
-            crate::recognize::colouring::read(raw, &prepared.data)
-        && !colours.is_empty()
-    {
-        versions::set_colours(db, id, 1, &colours).await?;
-    }
-    // The file as its author sent it, or as near as the form carries.
+    // The file as its author sent it, or as near as the form carries,
+    // kept as an archive.
     if let Ok(id) = &stored {
         let sent = if raw.is_empty() {
             &upload.original.data

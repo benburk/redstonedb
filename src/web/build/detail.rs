@@ -133,10 +133,6 @@ pub struct Asked {
     /// The listing the page was come to from, as its colour switch carries
     /// it, the page it links to then being the referrer.
     from: Option<String>,
-    /// The version the viewer shows as its uploader sent it, chosen in
-    /// its versions list; none shows the current file as the site keeps
-    /// it.
-    version: Option<i64>,
 }
 
 /// What build `s`'s page shows of its file, `data`, with `blocks`: as its
@@ -168,7 +164,6 @@ pub async fn detail(
         panel,
         colours,
         from,
-        version,
     }): Query<Asked>,
 ) -> Result<Response, AppError> {
     let db = &state.db;
@@ -239,8 +234,6 @@ pub async fn detail(
         theme,
         themeable,
     };
-    let shown_version =
-        version.filter(|n| versions.iter().any(|v| v.version == *n));
     Ok(detail_view::schematic_page(
         user_opt.as_ref(),
         &BuildPage {
@@ -253,7 +246,6 @@ pub async fn detail(
             favorited,
             colours,
             from: from.as_deref(),
-            shown_version,
         },
     )
     .into_response())

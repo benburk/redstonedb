@@ -143,25 +143,6 @@ pub async fn file<'e, E: SqliteExecutor<'e>>(
         .transpose()
 }
 
-/// The colours the author of build `id`'s version `version` gave its
-/// building blocks, if any are kept with it.
-pub async fn colours_of<'e, E: SqliteExecutor<'e>>(
-    db: E,
-    id: &str,
-    version: i64,
-) -> Result<Option<crate::recognize::colouring::Colouring>, sqlx::Error> {
-    let json = sqlx::query_scalar!(
-        "SELECT colours FROM build_version
-         WHERE build_id = ? AND version = ?",
-        id,
-        version
-    )
-    .fetch_optional(db)
-    .await?
-    .flatten();
-    Ok(json.and_then(|json| serde_json::from_str(&json).ok()))
-}
-
 /// The file of build `id`'s version `version`.
 pub async fn data<'e, E: SqliteExecutor<'e>>(
     db: E,
@@ -245,54 +226,6 @@ pub async fn set_uploaded(
     .execute(db)
     .await?;
     Ok(())
-}
-
-/// Keeps `colours` as the colours the author of build `id`'s version
-/// `version` gave its building blocks.
-pub async fn set_colours<'e, E: SqliteExecutor<'e>>(
-    db: E,
-    id: &str,
-    version: i64,
-    colours: &crate::recognize::colouring::Colouring,
-) -> Result<(), sqlx::Error> {
-    let json =
-        serde_json::to_string(colours).expect("positions and names are JSON");
-    sqlx::query!(
-        "UPDATE build_version SET colours = ? WHERE build_id = ? AND version = ?",
-        json,
-        id,
-        version
-    )
-    .execute(db)
-    .await?;
-    Ok(())
-}
-
-/// The original colours of build `id`'s current file: those kept with the
-/// newest version up to it that has any, while that version's file is the
-/// current one's size, so a version the site makes from it, such as one
-/// with its unused blocks taken out, keeps them.
-pub async fn colours(
-    db: &sqlx::SqlitePool,
-    id: &str,
-) -> Result<Option<crate::recognize::colouring::Colouring>, sqlx::Error> {
-    let rows = sqlx::query!(
-        "SELECT data, colours FROM build_version
-         WHERE build_id = ? ORDER BY version DESC",
-        id
-    )
-    .fetch_all(db)
-    .await?;
-    let size =
-        |data: &[u8]| crate::schem::Blocks::read(data).ok().map(|b| b.size);
-    let Some(current) = rows.first().and_then(|row| size(&row.data)) else {
-        return Ok(None);
-    };
-    Ok(rows
-        .iter()
-        .find(|row| row.colours.is_some())
-        .filter(|row| size(&row.data) == Some(current))
-        .and_then(|row| serde_json::from_str(row.colours.as_deref()?).ok()))
 }
 
 /// Build `id`'s current file, its highest version's, carrying the roles

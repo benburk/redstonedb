@@ -1,6 +1,6 @@
-//! A build's original colours: kept with the version its author's file
-//! matches, carried by later versions of the same size, such as one with
-//! its unused blocks taken out, and dropped by one of another size.
+//! A version's file as its uploader sent it, kept as an archive: laid as
+//! the stored file lies, and carried by a version the site makes of it,
+//! such as one with its unused blocks taken out.
 
 mod common;
 
@@ -10,12 +10,24 @@ use app::{
         details::{self, Candidate},
         publish,
     },
-    recognize::colouring,
+    schem::Blocks,
     store::versions::{self, Replacing},
 };
 
+/// Each block of `data`, by position, for comparing two files block by
+/// block whatever their bytes.
+fn placed(data: &[u8]) -> Vec<(app::schem::Pos, String)> {
+    let blocks = Blocks::read(data).unwrap();
+    let mut placed: Vec<_> = blocks
+        .iter()
+        .map(|(pos, state)| (pos, state.to_owned()))
+        .collect();
+    placed.sort();
+    placed
+}
+
 #[tokio::test]
-async fn colours_carry_to_later_versions_of_the_same_size() {
+async fn an_uploaded_file_is_laid_as_stored_and_carried() {
     let db = common::database().await;
     let first = common::conventional("alpha-rca");
     let given = Details {
@@ -30,28 +42,31 @@ async fn colours_carry_to_later_versions_of_the_same_size() {
         .await
         .unwrap()
         .unwrap();
-    assert!(versions::colours(&db, &id).await.unwrap().is_none());
+    // With none kept, it is the stored file.
+    let stored = versions::uploaded(&db, &id, 1).await.unwrap().unwrap();
+    assert_eq!(placed(&stored), placed(&first.data));
 
-    // The author's copy in blue wool, turned a half turn.
-    let blocks = app::schem::Blocks::read(&first.data).unwrap();
+    // The author's copy in blue wool, turned a half turn, is kept laid as
+    // the stored file lies.
+    let blocks = Blocks::read(&first.data).unwrap();
     let wool: std::collections::BTreeMap<_, _> = blocks
         .iter()
         .filter(|(_, state)| app::schem::short(state) == "white_concrete")
         .map(|(pos, _)| (pos, "minecraft:blue_wool".to_owned()))
         .collect();
-    let theirs = app::schem::edit(&first.data, &wool).unwrap();
+    let authors = app::schem::edit(&first.data, &wool).unwrap();
     let turn = app::schem::turn::Turn {
         mirrored: false,
         quarters: 2,
     };
-    let theirs = app::schem::turn::turned(&theirs, turn).unwrap();
-    let colours = colouring::read(&theirs, &first.data).unwrap().unwrap();
-    assert_eq!(colours.len(), wool.len());
-    versions::set_colours(&db, &id, 1, &colours).await.unwrap();
+    let turned = app::schem::turn::turned(&authors, turn).unwrap();
+    versions::set_uploaded(&db, &id, 1, &turned).await.unwrap();
+    let kept = versions::uploaded(&db, &id, 1).await.unwrap().unwrap();
+    assert_eq!(placed(&kept), placed(&authors));
 
-    // A version the site makes of the same size keeps them.
-    let mut same = common::conventional("alpha-rca");
-    same.data = app::schem::edit(
+    // A version the site makes of it keeps its uploader's file.
+    let mut pruned = common::conventional("alpha-rca");
+    pruned.data = app::schem::edit(
         &first.data,
         &std::collections::BTreeMap::from([(
             *wool.keys().next().unwrap(),
@@ -59,21 +74,16 @@ async fn colours_carry_to_later_versions_of_the_same_size() {
         )]),
     )
     .unwrap();
-    same.sha256 = app::schem::sha256(&same.data);
+    pruned.sha256 = app::schem::sha256(&pruned.data);
     let how = Replacing::NextVersion {
-        added_by: None,
+        added_by: Some(app::account::REDSTONEDB),
         added_from: None,
         note: Some("Unused blocks taken out"),
         restores: None,
     };
-    versions::replace(&db, &id, &same, how).await.unwrap();
-    assert_eq!(versions::colours(&db, &id).await.unwrap(), Some(colours));
-
-    // Another size is another arrangement, and has none.
-    versions::replace(&db, &id, &common::conventional("inverter-1"), how)
-        .await
-        .unwrap();
-    assert!(versions::colours(&db, &id).await.unwrap().is_none());
+    versions::replace(&db, &id, &pruned, how).await.unwrap();
+    let carried = versions::uploaded(&db, &id, 2).await.unwrap().unwrap();
+    assert_eq!(placed(&carried), placed(&authors));
 }
 
 /// A new version saved again from the game lying another way, here a half

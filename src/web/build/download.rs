@@ -194,9 +194,8 @@ pub(in crate::web) async fn export(
     let data = versions::current_file(db, id)
         .await?
         .ok_or(AppError::NotFound)?;
-    // In its author's colours, as stored, with any kept from before the
-    // site kept them, which go on its blocks before any stacking; and so
-    // always for a build the site can't read, see [`Build::coloured`], or
+    // In its author's colours, as stored, for a build the site keeps as
+    // built; and so always for a build the site can't read, see [`Build::coloured`], or
     // whose file carries no roles; and for a build under Other
     // unless another is asked for, as nothing checks what its lines are.
     let other = s.category == crate::category::OTHER;
@@ -205,12 +204,6 @@ pub(in crate::web) async fn export(
         || !s.coloured()
         || !crate::ingest::results::carries_roles(&data)
     {
-        let data = match versions::colours(db, id).await? {
-            Some(colours) => {
-                crate::recognize::colouring::apply(&data, &colours)?
-            }
-            None => data,
-        };
         let (filename, data) = shaped(db, id, s, data, asked, counted).await?;
         return Ok((filename, crate::schem::lines::without(&data)?));
     }

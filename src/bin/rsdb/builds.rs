@@ -344,6 +344,37 @@ fn overlay(details: &mut Details, given: &DetailArgs, unset: &[String]) {
     }
 }
 
+/// Writes build `id`'s version `version`, or its current one, as its
+/// uploader sent it, see [`versions::uploaded`], to `out` under its
+/// generated filename marked with the version and `uploaded`.
+pub(super) async fn export_uploaded(
+    db: &SqlitePool,
+    id: &str,
+    out: &Path,
+    version: Option<i64>,
+) -> Result<()> {
+    let id = resolve(db, id).await?;
+    let s = load(db, &id).await?;
+    let current = versions::list(db, &id)
+        .await?
+        .first()
+        .map(|v| v.version)
+        .context("schematic vanished")?;
+    let number = version.unwrap_or(current);
+    let data = versions::uploaded(db, &id, number)
+        .await?
+        .with_context(|| format!("it has no version {number}"))?;
+    let name = s
+        .filename()
+        .replace(".schem", &format!("_v{number}_uploaded.schem"));
+    let path = out.join(name);
+    fs::File::create_new(&path)
+        .with_context(|| format!("cannot create {}", path.display()))?
+        .write_all(&data)?;
+    println!("{}", path.display());
+    Ok(())
+}
+
 /// Writes a schematic to `out` under its generated filename, stacked as
 /// `copies` says: a count for a build that stacks one way, or one count per
 /// direction such as `west=7,north=3`.

@@ -236,18 +236,6 @@ async fn next_version(
     versions::set_uploaded(db, id, number, raw).await?;
     let name = format!("{}  {}", &id[..8], s.filename());
     println!("{name}: version {number}");
-    // The colours its author gave it, read off the file given.
-    match app::recognize::colouring::read(raw, &kept.data)? {
-        Ok(colours) if !colours.is_empty() => {
-            versions::set_colours(db, id, number, &colours).await?;
-            println!("{name}: kept {} blocks' colours", colours.len());
-        }
-        Ok(_) => {}
-        Err(faults) => println!(
-            "{name}: no colours kept, as the file differs from the version: {}",
-            faults.join("; ")
-        ),
-    }
     if let Some(file) = &verified {
         let given = Details {
             unverified: None,
