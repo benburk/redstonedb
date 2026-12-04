@@ -805,7 +805,13 @@ fn plain_roles(
 }
 
 /// Of the `faults` probing found as each kind it tried, the one to show:
-/// the one it is meant as, if any; else one whose test ran and got cases
+/// the one it is meant as, if any; else, of any kind, the try whose test
+/// ran and got the smallest share of its cases wrong, when it got at least
+/// a quarter right, its lines read surely enough as that kind's, as an
+/// incrementer's are by an incrementer that carries wrong, the earlier on
+/// a tie, as a build so read is kept as that kind, unless it has a
+/// button; else, of the kinds
+/// below, one whose test ran and got cases
 /// wrong, as nearest to holding, over those that could not run, but for
 /// one that got nine in ten of them or more wrong, which read the build as
 /// something it plainly isn't, as a multiplier's try does a register whose
@@ -832,6 +838,31 @@ fn fault_of<'f>(
         return of(kind);
     }
     let buttons = blocks.switches().iter().any(|switch| switch.button);
+    let share = |fault: &Fault| match fault {
+        Fault::Wrong { wrong, cases, .. }
+            if *cases > 0 && wrong * 4 <= cases * 3 =>
+        {
+            Some((*wrong, *cases))
+        }
+        _ => None,
+    };
+    let mut nearest: Option<(&Fault, (u64, u64))> = None;
+    for (_, fault) in faults {
+        let Some((wrong, cases)) = share(fault) else {
+            continue;
+        };
+        let nearer = nearest.is_none_or(|(_, (w, c))| {
+            u128::from(wrong) * u128::from(c)
+                < u128::from(w) * u128::from(cases)
+        });
+        if nearer {
+            nearest = Some((fault, (wrong, cases)));
+        }
+    }
+    // A build with a button is told its writes must be levers, below.
+    if let (Some((fault, _)), false) = (nearest, buttons) {
+        return Some(fault);
+    }
     let lone = report
         .inputs
         .iter()

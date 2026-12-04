@@ -28,6 +28,32 @@ pub(crate) fn beside_viewer_under(
     side: &Markup,
     side_first: bool,
 ) -> Markup {
+    beside(&html! { (above) (viewer_3d(file)) }, side, side_first)
+}
+
+/// As [`beside_viewer`], the view of the two sides of a diff, `after`
+/// shown first and `before` swapped in by the buttons above it, labelled
+/// `labels`, before's first.
+pub(crate) fn beside_viewer_sides(
+    (after, before): (&str, &str),
+    labels: (&str, &str),
+    side: &Markup,
+    side_first: bool,
+) -> Markup {
+    let viewer = html! {
+        div class="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1" {
+            div class=(SWITCHES) role="group" aria-label="File shown" {
+                button type="button" class=(SWITCH_BUTTON) data-side="before" aria-pressed="false" disabled { (labels.0) }
+                button type="button" class=(SWITCH_BUTTON) data-side="after" aria-pressed="true" disabled { (labels.1) }
+            }
+        }
+        (viewer_3d_sides(after, before))
+    };
+    beside(&viewer, side, side_first)
+}
+
+/// `viewer` beside `side`, as [`beside_viewer`] lays them.
+fn beside(viewer_box: &Markup, side: &Markup, side_first: bool) -> Markup {
     let viewer = if side_first {
         "order-last desktop:sticky desktop:top-4"
     } else {
@@ -37,10 +63,7 @@ pub(crate) fn beside_viewer_under(
         // One column on a phone, no wider than the screen, so a wide table
         // scrolls in its own box rather than widening the page.
         div class="grid grid-cols-[minmax(0,1fr)] items-start gap-8 desktop:grid-cols-[var(--container-form)_minmax(0,1fr)]" {
-            div class=(viewer) {
-                (above)
-                (viewer_3d(file))
-            }
+            div class=(viewer) { (viewer_box) }
             div class="flex flex-col gap-8" { (side) }
         }
     }

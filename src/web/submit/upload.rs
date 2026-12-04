@@ -439,21 +439,36 @@ pub async fn publish_suggested(
     }
 }
 
-/// What the check by function makes of the file `data`, off the async
-/// workers, as probing takes a second or two.
+/// What the site will keep of an upload, shown before it is published,
+/// beside the file its author sent, base64 each.
+struct AsKept {
+    /// The file as kept, in the site's default theme, or as a diff's newer
+    /// side when `uploaded` is had.
+    shown: String,
+    /// The author's file, turned to lie as the kept one does, as a diff's
+    /// older side, what keeping it takes out in red, sharing the kept
+    /// side's box so the viewer swaps one for the other in place; `None`
+    /// when the form carries no file of the author's.
+    uploaded: Option<String>,
+}
+
 /// What the site will keep of an upload, shown before it is published,
 /// so its uploader sees the build as it will be: its file as recognized,
-/// its signs and trapdoors out but those its test reads, its unused blocks
-/// out once its lines are read, passing or not, in the site's default
-/// theme, base64. Its checks'
-/// File stage says what came out. `None` for a build the site can't read,
-/// whose roles are only its shape's, which is shown as it came, in its
-/// author's colours.
-async fn as_kept(recognition: &probe::Recognition) -> Option<String> {
+/// its signs and trapdoors out but those its test reads, its lamps solid,
+/// its unused blocks out once its lines are read, passing or not, beside
+/// `original`, the file its author sent, if had. Its checks' File stage
+/// says what came out. `None` for a build the site can't read, whose roles
+/// are only its shape's, which is shown as it came, in its author's
+/// colours.
+async fn as_kept(
+    recognition: &probe::Recognition,
+    original: &[u8],
+) -> Option<AsKept> {
     if !recognition.read {
         return None;
     }
     let read = recognition.file.clone();
+    let original = original.to_vec();
     tokio::task::spawn_blocking(move || {
         if !crate::ingest::results::carries_roles(&read) {
             return None;
@@ -463,14 +478,39 @@ async fn as_kept(recognition: &probe::Recognition) -> Option<String> {
             .ok()
             .flatten()
             .map_or(read, |pruned| pruned.file);
+        if let Some(sides) = sides(&original, &file) {
+            return Some(sides);
+        }
         let palette = crate::recognize::palette::Palette::default();
         crate::recognize::palette::themed(&file, &[], buses, &palette)
             .ok()
-            .map(|file| STANDARD.encode(file))
+            .map(|file| AsKept {
+                shown: STANDARD.encode(file),
+                uploaded: None,
+            })
     })
     .await
     .ok()
     .flatten()
+}
+
+/// The author's file `original` and the file `kept` as the site keeps it,
+/// as a diff's two sides, each ready for the viewer; `None` for no
+/// original, or one that can't be read.
+fn sides(original: &[u8], kept: &[u8]) -> Option<AsKept> {
+    if original.is_empty() {
+        return None;
+    }
+    let kept = crate::schem::lines::without(kept).ok()?;
+    let laid = crate::recognize::colouring::laid_like(original, &kept).ok()?;
+    let diff = crate::compare::diff::diff(&laid, &kept).ok()?;
+    let ready = |data: Vec<u8>| {
+        STANDARD.encode(crate::schem::for_viewer(&data).unwrap_or(data))
+    };
+    Some(AsKept {
+        shown: ready(diff.after),
+        uploaded: Some(ready(diff.before)),
+    })
 }
 
 async fn recognition(data: &[u8]) -> anyhow::Result<probe::Recognition> {
@@ -613,9 +653,11 @@ async fn show_preview(
         (size.x.into(), size.y.into(), size.z.into()),
     )
     .await?;
-    let shown = as_kept(recognition).await;
+    let raw = STANDARD.decode(said.original).unwrap_or_default();
+    let kept = as_kept(recognition, &raw).await;
     let file = File::Upload {
-        shown: shown.as_deref(),
+        shown: kept.as_ref().map(|kept| kept.shown.as_str()),
+        uploaded: kept.as_ref().and_then(|kept| kept.uploaded.as_deref()),
         data: &STANDARD.encode(&prepared.data),
         original: said.original,
         duplicate: duplicate.as_deref(),
@@ -689,7 +731,7 @@ mod tests {
         let recognition = probe::recognize(&built).unwrap();
         assert!(recognition.found.is_none());
         assert!(!recognition.read);
-        assert_eq!(as_kept(&recognition).await, None);
+        assert!(as_kept(&recognition, &[]).await.is_none());
         let upload = Upload::read(&recognition.file).unwrap();
         let tested = &upload.standard.as_ref().unwrap().data;
         assert_eq!(cut_in(tested), Some(Role::Operand(1)));
