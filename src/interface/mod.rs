@@ -1016,19 +1016,52 @@ fn port(
     }
 }
 
+/// The ALU operation a word on a control line's sign names, by the name a
+/// result writes it, such as `shr` for `rsh`; `None` for any other word.
+pub fn operation(word: &str) -> Option<&'static str> {
+    Some(match word {
+        "rsh" | "lsr" | "srl" | "shr" => "shr",
+        "lsh" | "lsl" | "sll" | "shl" => "shl",
+        "sra" | "asr" => "asr",
+        "subtract" | "sub" => "sub",
+        "add" => "add",
+        "nadd" => "nadd",
+        "nsub" => "nsub",
+        "and" => "and",
+        "or" => "or",
+        "xor" => "xor",
+        "nand" => "nand",
+        "nor" => "nor",
+        "xnor" => "xnor",
+        _ => return None,
+    })
+}
+
 /// The port a sign names: its first line with a name on it, so a name
 /// written on any line counts, as people often centre one word on the
 /// second. A token is no name: `lsb` and `msb` mark an end of a bus, and
-/// `4ss` gives a strength.
+/// `4ss` gives a strength. A note names nothing: a sign with words on more
+/// than two lines, as one beginning `1ss in and no` says over four that
+/// the inputs take strength 1, unless every word names an ALU's operation,
+/// as a list of those a line chooses may run over all four.
 pub fn sign_name(lines: &[String]) -> Option<String> {
-    lines
+    let named: Vec<String> = lines
         .iter()
         .map(|line| line.trim().to_lowercase())
-        .find(|line| {
+        .filter(|line| {
             !line.is_empty()
                 && !matches!(line.as_str(), "lsb" | "msb")
                 && strength(line).is_none()
         })
+        .collect();
+    let first = named.first()?;
+    let operations = || {
+        named
+            .iter()
+            .flat_map(|line| line.split_whitespace())
+            .all(|word| operation(word).is_some())
+    };
+    (named.len() <= 2 || operations()).then(|| first.clone())
 }
 
 /// The words on a sign's `lines`, lowercase, split at spaces, line breaks,
@@ -1180,6 +1213,37 @@ mod tests {
         );
         assert_eq!(sign_name(&lines(["", "4ss", "", ""])), None);
         assert_eq!(sign_name(&lines(["", "", "", ""])), None);
+        // A name split over two lines is named by its first.
+        assert_eq!(
+            sign_name(&lines(["carry", "in", "", ""])).as_deref(),
+            Some("carry")
+        );
+    }
+
+    /// A note names nothing: one with words on more than two lines, but for
+    /// a list of an ALU's operations.
+    #[test]
+    fn a_note_names_nothing() {
+        let note = [
+            "1ss in and no",
+            "more though you",
+            "can subtract",
+            "from comps ig",
+        ];
+        assert_eq!(sign_name(&lines(note)), None);
+        assert_eq!(
+            sign_name(&lines(["built by", "someone", "in 2026", ""])),
+            None
+        );
+        assert_eq!(
+            sign_name(&lines(["or nor and nand", "asr rsh", "", ""]))
+                .as_deref(),
+            Some("or nor and nand")
+        );
+        assert_eq!(
+            sign_name(&lines(["add sub", "nadd", "nsub", "and or"])).as_deref(),
+            Some("add sub")
+        );
     }
 
     #[test]
