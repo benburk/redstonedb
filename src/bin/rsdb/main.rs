@@ -12,7 +12,7 @@ mod versions;
 
 use std::{path::PathBuf, str::FromStr as _};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use app::{
     build::{Build, tag},
     db::connect_to_database,
@@ -23,7 +23,10 @@ use clap::{Parser, Subcommand};
 use sqlx::{SqlitePool, sqlite::SqliteConnectOptions};
 
 use accounts::{list_users, set_role};
-use builds::{Set, export, guide_images, remove, search_command, set, show};
+use builds::{
+    Set, export, export_uploaded, guide_images, remove, search_command, set,
+    show,
+};
 use categories::{define_tag, print_categories, print_tags};
 use inspect::{Inspect, inspect_command};
 use record::{Record, record_command};
@@ -53,7 +56,9 @@ enum Command {
         #[arg(long)]
         ids: bool,
     },
-    /// Write a schematic to a directory under its generated filename
+    /// Write a schematic to a directory under its generated filename: as
+    /// the site keeps it, or with `--uploaded` the file its uploader sent,
+    /// kept as an archive
     Export {
         id: String,
         #[arg(long, default_value = ".")]
@@ -66,6 +71,14 @@ enum Command {
         /// to select it in game by; with no copies
         #[arg(long)]
         markers: bool,
+        /// The file its uploader sent rather than the one the site keeps,
+        /// turned to lie as that one does; with no copies or markers
+        #[arg(long)]
+        uploaded: bool,
+        /// With `--uploaded`, the version whose file to write; the current
+        /// one when not given
+        #[arg(long, requires = "uploaded")]
+        version: Option<i64>,
     },
     /// Change fields and tags of a schematic, omitted ones kept, then
     /// refresh it, as `refresh` does
@@ -247,6 +260,21 @@ async fn run(db: &SqlitePool, command: Command) -> Result<()> {
             out,
             copies,
             markers,
+            uploaded: true,
+            version,
+        } => {
+            ensure!(
+                copies.is_none() && !markers,
+                "an uploaded file is written as it is"
+            );
+            export_uploaded(db, &id, &out, version).await
+        }
+        Command::Export {
+            id,
+            out,
+            copies,
+            markers,
+            ..
         } => export(db, &id, &out, copies.as_deref(), markers).await,
         Command::Set(args) => set(db, *args).await,
         Command::NewVersion {

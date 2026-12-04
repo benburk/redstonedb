@@ -70,9 +70,6 @@ pub struct BuildPage<'a> {
     /// The listing the viewer came to it from, such as a search, which
     /// its breadcrumbs link back to and deleting it returns to.
     pub from: Option<&'a str>,
-    /// The version the viewer shows as its uploader sent it, if one is
-    /// chosen in its versions list.
-    pub shown_version: Option<i64>,
 }
 
 /// The colours a build's page shows it in, and which others it offers:
@@ -100,7 +97,6 @@ pub fn schematic_page(viewer: Option<&User>, page: &BuildPage) -> Markup {
         favorited,
         colours,
         from,
-        shown_version,
     } = *page;
     let report = simulation.as_ref();
     let name = s.name();
@@ -141,14 +137,8 @@ pub fn schematic_page(viewer: Option<&User>, page: &BuildPage) -> Markup {
                 }
             }
             (beside_viewer_under(
-                &match shown_version {
-                    Some(n) => format!("{path}/versions/{n}/download?preview=yes"),
-                    None => format!("{path}/download?preview=yes&colours={}", colours.chosen.name()),
-                },
-                &match shown_version {
-                    Some(n) => uploaded_note(&path, n),
-                    None => colours_switch(&path, colours, from),
-                },
+                &format!("{path}/download?preview=yes&colours={}", colours.chosen.name()),
+                &colours_switch(&path, colours, from),
                 &build_info(s, similar, file, report),
                 false,
             ))
@@ -166,7 +156,7 @@ pub fn schematic_page(viewer: Option<&User>, page: &BuildPage) -> Markup {
             @if let Ok(file) = file {
                 (stack_guide_view::stacking_section(s, &file.stacking, stacking_found(s), viewer.is_some()))
             }
-            (versions_view::versions_section(s, versions, viewer, viewer.is_some_and(|user| user.may_restore(s)), shown_version))
+            (versions_view::versions_section(s, versions, viewer, viewer.is_some_and(|user| user.may_restore(s))))
         },
         Some(&preview(s)),
     )
@@ -292,17 +282,6 @@ fn crumbs(s: &Build, from: Option<&str>) -> Markup {
                 input id="search" type="search" name="q" placeholder="Search builds"
                     autocomplete="off" class="input";
             }
-        }
-    }
-}
-
-/// Above the viewer, showing the build at `path`'s version `number` as
-/// its uploader sent it, a way back to its current file.
-fn uploaded_note(path: &str, number: i64) -> Markup {
-    html! {
-        p class="mb-3 text-meta text-muted" {
-            "Version " (number) " as uploaded · "
-            a href=(path) { "Back to current" }
         }
     }
 }

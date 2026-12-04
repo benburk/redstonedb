@@ -15,16 +15,14 @@ use crate::{
 };
 
 /// A build's versions, newest first, each with what it changed from the
-/// one before and a link comparing the two; each viewable as its uploader
-/// sent it, `shown` the one the viewer shows if any, and downloadable so
-/// for someone signed in; each older one restorable by `viewer` if
-/// `may_restore`.
+/// one before and a link comparing the two; each older one downloadable
+/// for someone signed in, as the site keeps it, and restorable by `viewer`
+/// if `may_restore`. Shown once it has more than one.
 pub fn versions_section(
     s: &Build,
     versions: &[Version],
     viewer: Option<&User>,
     may_restore: bool,
-    shown: Option<i64>,
 ) -> Markup {
     let current = versions.first().map_or(1, |v| v.version);
     let path = href::build(&s.id);
@@ -37,7 +35,7 @@ pub fn versions_section(
     // A compact button, beside each version.
     let action = "btn btn-quiet min-h-8 px-3 text-meta";
     html! {
-        @if !versions.is_empty() {
+        @if versions.len() > 1 {
             section aria-labelledby="versions-heading" class="mt-12 max-w-calm" {
                 h2 id="versions-heading" class={ (SECTION_TITLE) " mb-3" } { "Versions" }
                 ol class="flex flex-col" {
@@ -79,20 +77,15 @@ pub fn versions_section(
                                 }
                             }
                             div class="flex flex-wrap items-center gap-2" {
-                                @if shown == Some(number) {
-                                    a href=(path) class=(action) aria-current="page" title="Showing it as uploaded; back to the current file" { "Viewing" }
-                                } @else {
-                                    a href={ (path) "?version=" (number) } class=(action) title="Show it in the viewer as uploaded" { "View" }
-                                }
                                 @if version.changes.is_some() {
                                     a href={ (path) "/diff?to=" (number) } class=(action) { "View diff" }
                                 }
-                                @if viewer.is_some() {
-                                    a href={ (path) "/versions/" (number) "/download" } class=(action) title="As uploaded" { "Download" }
-                                } @else {
-                                    (ui::locked_download("Download", action))
-                                }
                                 @if number != current {
+                                    @if viewer.is_some() {
+                                        a href={ (path) "/versions/" (number) "/download" } class=(action) { "Download" }
+                                    } @else {
+                                        (ui::locked_download("Download", action))
+                                    }
                                     @if may_restore {
                                         form action={ (path) "/versions/" (number) "/restore" } method="post" class="contents" {
                                             button type="submit" class=(action) { "Restore" }

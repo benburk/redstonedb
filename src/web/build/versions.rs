@@ -37,47 +37,28 @@ use crate::{
     },
 };
 
-/// What a version's download asks for.
-#[derive(Deserialize)]
-pub struct VersionDownload {
-    /// Set when the 3D viewer fetches the file, which is no download.
-    preview: Option<String>,
-}
-
-/// A version's file as its uploader sent it, see [`versions::uploaded`],
-/// under the build's filename with its number, to an account alone,
-/// unless the 3D viewer fetches it, which anyone may.
+/// An earlier version's file, as the site keeps it, under the build's
+/// filename with its number, to an account alone. The file its uploader
+/// sent is kept only as an archive; see [`versions::uploaded`].
 pub async fn download(
     Path((id, number)): Path<(String, i64)>,
     State(state): State<AppState>,
-    viewer: Option<User>,
-    Query(asked): Query<VersionDownload>,
+    SignedIn(user): SignedIn,
 ) -> Result<Response, AppError> {
-    let preview = asked.preview.is_some();
-    if !preview && viewer.is_none() {
-        return Err(AppError::SignedOut);
-    }
     let s = builds::get(&state.db, &id)
         .await?
         .ok_or(AppError::NotFound)?;
-    let data = versions::uploaded(&state.db, &id, number)
+    let data = versions::data(&state.db, &id, number)
         .await?
         .ok_or(AppError::NotFound)?;
-    if let (false, Some(user)) = (preview, &viewer) {
-        builds::log_download(
-            &state.db,
-            &id,
-            user.id,
-            Some(number),
-            builds::DownloadKind::Version,
-        )
-        .await?;
-    }
-    let data = if preview {
-        schem::for_viewer(&data).unwrap_or(data)
-    } else {
-        data
-    };
+    builds::log_download(
+        &state.db,
+        &id,
+        user.id,
+        Some(number),
+        builds::DownloadKind::Version,
+    )
+    .await?;
     let filename = s.filename().replace(".schem", &format!("_v{number}.schem"));
     Ok(web::attachment(&filename, data))
 }
@@ -116,9 +97,6 @@ pub async fn restore(
     };
     let uploaded = versions::uploaded(db, &id, number).await?;
     let restored = versions::replace(db, &id, &prepared, how).await?;
-    if let Some(colours) = versions::colours_of(db, &id, number).await? {
-        versions::set_colours(db, &id, restored, &colours).await?;
-    }
     if let Some(uploaded) = uploaded {
         versions::set_uploaded(db, &id, restored, &uploaded).await?;
     }

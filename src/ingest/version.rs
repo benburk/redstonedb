@@ -161,7 +161,7 @@ async fn checked(
 }
 
 /// Moves build `from`'s current file into build `into` as its next version,
-/// added by `by`, with `note`, its colours kept, and deletes `from`, as a
+/// added by `by`, with `note`, its uploader's file kept, and deletes `from`, as a
 /// build uploaded on its own is folded into the one it fixes: the file is
 /// checked as any new version of `into` is, but for `from` holding it.
 /// Returns the version's number, or why it can't be one.
@@ -189,10 +189,9 @@ pub async fn merge(
     if !checked.refusals.is_empty() {
         return Ok(Err(checked.refusals));
     }
-    let colours = versions::colours_of(db, &from.id, number).await?;
     let uploaded = versions::uploaded(db, &from.id, number).await?;
     // A file is held by one version at most, so `from` goes first, its file
-    // and colours read already and every check passed.
+    // and its uploader's read already and every check passed.
     crate::store::builds::purge(db, &from.id).await?;
     let how = versions::Replacing::NextVersion {
         added_by: by,
@@ -201,9 +200,6 @@ pub async fn merge(
         restores: None,
     };
     let added = versions::replace(db, &into.id, &checked.prepared, how).await?;
-    if let Some(colours) = colours {
-        versions::set_colours(db, &into.id, added, &colours).await?;
-    }
     if let Some(uploaded) = uploaded {
         versions::set_uploaded(db, &into.id, added, &uploaded).await?;
     }
