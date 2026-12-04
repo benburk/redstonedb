@@ -218,10 +218,21 @@ async fn main() -> Result<()> {
         db.close().await;
         return result;
     }
+    // A command that only reads changes no build, so leaves comparing to
+    // the site and the commands that do.
+    let reads = matches!(
+        cli.command,
+        Command::Show { .. }
+            | Command::Search { .. }
+            | Command::Export { .. }
+            | Command::Categories
+    );
     let db = connect_to_database().await;
     let result = run(&db, cli.command).await;
     // Builds whose file or category the command changed are compared again.
-    similar::refresh(&db).await?;
+    if !reads {
+        similar::refresh(&db).await?;
+    }
     app::db::checkpoint(&db).await?;
     db.close().await;
     result
