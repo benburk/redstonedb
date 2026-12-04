@@ -53,7 +53,7 @@ pub enum Kept {
     Standard(Box<Prepared>),
     /// Standardized and turned as a recognized build is, unverified as its
     /// category, for this reason, which its test gave, running on the
-    /// lines read and getting at most half its cases wrong: read so surely
+    /// lines read and getting at least a quarter of its cases right: read so surely
     /// as the category its file is kept as a passing one's is, showing
     /// what was tested; see [`Reason::mostly_right`].
     Failing(Reason, Box<Prepared>),
@@ -66,8 +66,8 @@ pub enum Kept {
 
 /// Which of `upload`'s files a build given as `category` keeps: the
 /// standard one when it is recognized as that category, a standard one,
-/// or its test runs on it and gets at most half its cases wrong; else the
-/// original. The `Err` says it could not be simulated.
+/// or its test runs on it and gets at least a quarter of its cases right;
+/// else the original. The `Err` says it could not be simulated.
 pub async fn kept(
     categories: &[Category],
     category: &str,

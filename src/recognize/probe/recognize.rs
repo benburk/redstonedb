@@ -572,23 +572,20 @@ impl Subject {
 }
 
 /// The file in `data`, carrying the roles probing found, found to be a
-/// `kind` or read as one whose test got cases wrong, less its signs: the site names its lines itself. A sign on a
-/// control or status line stays where its kind's test reads what it says,
-/// as an ALU's names the operations a line chooses and which status line
-/// is its carry out, overflow, shift out, or zero, a barrel shifter's the
-/// amount a line shifts by, and a register's or buffer's whether a line
-/// reads or writes. A sign marking a bus's least or most significant bit
-/// stays too, as its buses are read in the order it gives. Its lamps,
+/// `kind` or read as one whose test got cases wrong, less its signs: the
+/// site names its lines itself, keeping the names signs gave them with its
+/// roles. An ALU's sign on a control or status line stays, naming the
+/// operations a line chooses and which status line is its carry out,
+/// overflow, shift out, or zero, as does a barrel shifter's, naming the
+/// amount a line shifts by: their tests read them, and without them its
+/// lines read as one, which no test takes. A register's, RAM's, or
+/// buffer's go, as its test finds which line reads and which writes
+/// itself. A sign marking a
+/// bus's least or most significant bit stays too, whatever the kind, as
+/// its buses are read in the order it gives. Its lamps,
 /// which only show a signal, become plain solid blocks; see [`unlit`].
 fn unlabelled(kind: Kind, data: &[u8]) -> anyhow::Result<Vec<u8>> {
-    let reads_signs = matches!(
-        kind,
-        Kind::Alu
-            | Kind::BarrelShifter
-            | Kind::Register
-            | Kind::Ram
-            | Kind::Buffer
-    );
+    let reads_signs = matches!(kind, Kind::Alu | Kind::BarrelShifter);
     let blocks = Blocks::read(data)?;
     // A status line's sign hangs on the block holding its output up, which
     // carries its role, as a control line's does on its lever's block.
