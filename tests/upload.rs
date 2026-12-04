@@ -57,8 +57,8 @@ async fn an_unrecognized_build_keeps_its_own_blocks_unverified() {
     );
 }
 
-/// A build whose test runs on the lines read and gets a few cases wrong,
-/// 36 of 242, is kept standardized, as a recognized one is, showing what
+/// A build whose test runs on the lines read and gets at least a quarter of
+/// its cases right, 206 of 242, is kept standardized, as a recognized one is, showing what
 /// was tested, but unverified, failing; an adder filed as a multiplier,
 /// getting nearly every case wrong, is kept as built, above.
 #[tokio::test]

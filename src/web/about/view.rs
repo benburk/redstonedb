@@ -122,8 +122,8 @@ pub fn recognized(viewer: Option<&User>) -> Markup {
                     "lines in different roles and orders until one fits. You don't need any particular "
                     "colours or signs: once RedstoneDB knows what each line does, it keeps that with the build "
                     "and shows each line in its colour, whatever blocks you built with. It takes your signs out, "
-                    "as it names each line itself, but keeps those on control lines that say what a line does: "
-                    "an ALU's operations and status lines, a barrel shifter's amounts, and a register's reads and writes. "
+                    "as it names each line itself, but leaves those its tests read: an ALU's operations and status lines, "
+                    "a barrel shifter's amounts, and an lsb or msb sign on the end of a bus. "
                     "It takes out trapdoors, which only show an output flipping, makes lamps plain solid blocks unless "
                     "one marks an output or an observer watches it, and says what it changed when you upload."
                 }

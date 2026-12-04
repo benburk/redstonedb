@@ -50,13 +50,14 @@ impl Reason {
         }
     }
 
-    /// Whether its test ran and got at most half its cases wrong: its lines
-    /// read surely enough as its category's that the build is that, only
-    /// broken, as a build of another category filed under it gets nearly
-    /// every case wrong.
+    /// Whether its test ran and got at least a quarter of its cases right:
+    /// its lines, which fit its category's in number and width or the test
+    /// would not run, read surely enough as its category's that the build
+    /// is that, only broken, as a build of another category filed under it
+    /// gets nearly every case wrong.
     pub fn mostly_right(&self) -> bool {
         self.share
-            .is_some_and(|(wrong, cases)| cases > 0 && wrong * 2 <= cases)
+            .is_some_and(|(wrong, cases)| cases > 0 && wrong * 4 <= cases * 3)
     }
 }
 
