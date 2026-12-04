@@ -31,7 +31,7 @@ use crate::{
             PAGE_TITLE, SECTION_TITLE,
             layout::base,
             text::{grouped, percent},
-            viewer::beside_viewer,
+            viewer::{beside_viewer, beside_viewer_sides},
         },
     },
 };
@@ -47,6 +47,10 @@ pub enum File<'a> {
         /// which the viewer shows; `None` for a build the site can't read.
         /// Its checks' File stage says what came out.
         shown: Option<&'a str>,
+        /// The file as its author sent it, turned to lie as `shown` does,
+        /// what keeping it takes out in red, base64, which the viewer swaps
+        /// in for `shown`; `None` when not had.
+        uploaded: Option<&'a str>,
         /// The file as its author made it, base64, for the colours they
         /// gave it; empty when not had.
         original: &'a str,
@@ -168,13 +172,22 @@ pub fn details_page(user: &User, page: &DetailsPage) -> Markup {
         ),
     };
     let viewer = page.file.viewer_address();
+    // Beside the file as kept, the file as its author sent it, what
+    // keeping it takes out in red.
+    let uploaded = match &page.file {
+        File::Upload {
+            uploaded: Some(uploaded),
+            ..
+        } => Some(format!("data:application/octet-stream;base64,{uploaded}")),
+        _ => None,
+    };
     base(
         Some(user),
         &title,
         &nav,
         &html! {
             h1 class={ (PAGE_TITLE) " mb-6" } { (heading) }
-            (beside_viewer(&viewer, &html! {
+            @let side = html! {
                 // A refused publish or save comes back here, so say why first.
                 @if let Reply::NotSaved(message) = page.reply {
                     p id="refusal" role="alert" tabindex="-1" autofocus
@@ -185,7 +198,11 @@ pub fn details_page(user: &User, page: &DetailsPage) -> Markup {
                 (checks(page))
                 (file_chooser(page))
                 (details_form(user, page))
-            }, true))
+            };
+            @match &uploaded {
+                Some(uploaded) => (beside_viewer_sides((&viewer, uploaded), ("As uploaded", "As kept"), &side, true)),
+                None => (beside_viewer(&viewer, &side, true)),
+            }
             div class="mt-12 max-w-calm" { (interface_section(page.analysis, None, None, &[], &Inversions { category: "", flags: &[], found: &[] })) }
             // Its checks, as a build's page shows them, redrawn as the
             // category and width change: asked for once the page loads.
