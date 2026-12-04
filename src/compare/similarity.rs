@@ -118,21 +118,63 @@ pub fn permille(a: &Skeleton, b: &Skeleton) -> u32 {
     for &(pos, part) in &a.0 {
         at.entry(part).or_default().push(pos);
     }
+    let (a_low, a_high) = extent(a.0.iter().map(|(pos, _)| *pos));
     let mut most = 0;
+    let mut tally = Vec::new();
     for mirror in [false, true] {
         for turns in 0..4 {
-            let mut votes: HashMap<Pos, usize> = HashMap::new();
-            for (p, part) in b.oriented(turns, mirror) {
-                for q in at.get(&part).into_iter().flatten() {
-                    *votes
-                        .entry([q[0] - p[0], q[1] - p[1], q[2] - p[2]])
-                        .or_default() += 1;
+            let oriented = b.oriented(turns, mirror);
+            let (b_low, b_high) = extent(oriented.iter().map(|(pos, _)| *pos));
+            // Every shift lies between these, so the votes are counted in
+            // a dense box of them where it is small enough, as a build's
+            // thousands of dust otherwise make millions of map entries.
+            let low: Pos = std::array::from_fn(|i| a_low[i] - b_high[i]);
+            let high: Pos = std::array::from_fn(|i| a_high[i] - b_low[i]);
+            let span: [usize; 3] = std::array::from_fn(|i| {
+                usize::try_from(high[i] - low[i] + 1).unwrap_or(0)
+            });
+            let cells = span[0] * span[1] * span[2];
+            let votes = if cells <= DENSE_CELLS {
+                tally.clear();
+                tally.resize(cells, 0u32);
+                for (p, part) in &oriented {
+                    for q in at.get(part).into_iter().flatten() {
+                        let at = |i: usize| {
+                            usize::try_from(q[i] - p[i] - low[i]).unwrap_or(0)
+                        };
+                        tally[(at(0) * span[1] + at(1)) * span[2] + at(2)] += 1;
+                    }
                 }
-            }
-            most = most.max(votes.into_values().max().unwrap_or(0));
+                tally.iter().copied().max().unwrap_or(0) as usize
+            } else {
+                let mut votes: HashMap<Pos, usize> = HashMap::new();
+                for (p, part) in &oriented {
+                    for q in at.get(part).into_iter().flatten() {
+                        *votes
+                            .entry([q[0] - p[0], q[1] - p[1], q[2] - p[2]])
+                            .or_default() += 1;
+                    }
+                }
+                votes.into_values().max().unwrap_or(0)
+            };
+            most = most.max(votes);
         }
     }
     u32::try_from(most * 2 * 1000 / total).unwrap_or(1000)
+}
+
+/// The most shifts [`permille`] counts votes for in a dense box, 64 MiB
+/// of counts; two builds further apart than that count them in a map.
+const DENSE_CELLS: usize = 1 << 24;
+
+/// The least and the most of `positions` on each axis.
+fn extent(positions: impl Iterator<Item = Pos>) -> (Pos, Pos) {
+    positions.fold(([i32::MAX; 3], [i32::MIN; 3]), |(low, high), pos| {
+        (
+            std::array::from_fn(|i| low[i].min(pos[i])),
+            std::array::from_fn(|i| high[i].max(pos[i])),
+        )
+    })
 }
 
 #[cfg(test)]
