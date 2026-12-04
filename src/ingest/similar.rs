@@ -67,11 +67,16 @@ fn compare_stale(
             if category != other || !(stale.contains(a) || stale.contains(b)) {
                 continue;
             }
+            let (mine, theirs) =
+                (&skeletons[a.as_str()], &skeletons[b.as_str()]);
+            // Only similar pairs are ever read back, so a pair too unlike
+            // in size to be one is not scored, a large build's scoring
+            // taking a while.
+            if mine.bound(theirs) < similarity::SIMILAR {
+                continue;
+            }
             let (low, high) = if a < b { (a, b) } else { (b, a) };
-            let permille = similarity::permille(
-                &skeletons[a.as_str()],
-                &skeletons[b.as_str()],
-            );
+            let permille = similarity::permille(mine, theirs);
             pairs.push((low.clone(), high.clone(), permille));
         }
     }
@@ -152,7 +157,9 @@ pub async fn closest(
             .into_iter()
             .filter_map(|(id, data)| {
                 let theirs = Skeleton::of(&Blocks::read(&data).ok()?);
-                Some((id, similarity::permille(&mine, &theirs)))
+                // Too unlike in size to be similar, it is not scored.
+                (mine.bound(&theirs) >= similarity::SIMILAR)
+                    .then(|| (id, similarity::permille(&mine, &theirs)))
             })
             .max_by_key(|(_, permille)| *permille)
     })
