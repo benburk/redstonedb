@@ -301,22 +301,24 @@ fn one_line(
     operands: &[usize],
 ) -> Result<(usize, usize, usize)> {
     let &[a, b] = operands else {
-        broken!("Expected 2 operands, found {}", operands.len());
+        broken!("Operands: expected 2, found {}", operands.len());
     };
     let (a_bits, b_bits) = (
         interface.inputs[a].bits.len(),
         interface.inputs[b].bits.len(),
     );
     if a_bits != b_bits {
-        broken!("A and B differ in width: {a_bits} and {b_bits} bits");
+        broken!(
+            "Operands: expected A and B the same width, found {a_bits} and {b_bits} bits"
+        );
     }
     let &[out] = (0..interface.outputs.len()).collect::<Vec<_>>().as_slice()
     else {
-        broken!("Expected 1 output, found {}", interface.outputs.len());
+        broken!("Outputs: expected 1, found {}", interface.outputs.len());
     };
     if interface.outputs[out].bits.len() != 1 {
         broken!(
-            "Expected 1 output bit, found {}",
+            "Output: expected 1 bit, found {}",
             interface.outputs[out].bits.len()
         );
     }
@@ -348,13 +350,13 @@ pub(super) fn adder_ports(
         .filter(|&i| Some(i) != carry_in)
         .collect();
     let &[a, b] = operands.as_slice() else {
-        broken!("Expected 2 operands, found {}", operands.len());
+        broken!("Operands: expected 2, found {}", operands.len());
     };
     let buses: Vec<usize> = (0..interface.outputs.len())
         .filter(|&i| Some(i) != carry_out)
         .collect();
     let &[sum] = buses.as_slice() else {
-        broken!("Expected 1 output bus, found {}", buses.len());
+        broken!("Outputs: expected 1 bus, found {}", buses.len());
     };
     // The output may hold the carry or borrow as its top bit when there is
     // no line for it.
@@ -367,21 +369,23 @@ pub(super) fn adder_ports(
     // a whole adder without it.
     let digits = interface.inputs[a].signal_strength;
     if a_bits == 1 && !digits && carry_in.is_none() {
-        broken!("Missing {}", op.line_in[0]);
+        broken!("{}: expected on a 1-bit slice, found none", op.line_in[0]);
     }
     let sum_bits = bits(&interface.outputs[sum]);
     let carry_bit = usize::from(carry_out.is_none());
     if a_bits != b_bits {
-        broken!("A and B differ in width: {a_bits} and {b_bits} bits");
+        broken!(
+            "Operands: expected A and B the same width, found {a_bits} and {b_bits} bits"
+        );
     }
     if !(a_bits..=a_bits + carry_bit).contains(&sum_bits) {
         if carry_bit == 1 {
             broken!(
-                "Expected output width {a_bits} or {}, found {sum_bits}",
+                "Output: expected {a_bits} or {} bits, found {sum_bits}",
                 a_bits + 1
             );
         }
-        broken!("Expected output width {a_bits}, found {sum_bits}");
+        broken!("Output: expected {a_bits} bits, found {sum_bits}");
     }
     Ok(AdderPorts {
         a,
@@ -413,7 +417,7 @@ fn adder_line(
         .collect();
     let count: usize = lines.iter().map(|&i| ports[i].bits.len()).sum();
     if count > 1 {
-        broken!("Expected 1 {name}, found {count} {what} lines");
+        broken!("{name}: expected 1, found {count} {what} lines");
     }
     let Some(&line) = lines.first() else {
         return Ok(None);

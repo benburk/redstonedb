@@ -47,7 +47,7 @@ pub fn register(
             .collect(),
         _ => {
             return Err(Fault::Unfit(format!(
-                "Expected 1 output bus, found outputs of {} bits",
+                "Outputs: expected 1 bus, found lines of {} bits",
                 lengths(&report.outputs)
             )));
         }
@@ -79,7 +79,7 @@ pub fn register(
     if buses.is_empty() {
         return Err(Fault::Breaks(
             Rule::Buses,
-            format!("Missing data bus of {width} levers"),
+            format!("Data bus: expected {width} levers, found none"),
         ));
     }
     let mut why = Fault::Unfit(String::new());

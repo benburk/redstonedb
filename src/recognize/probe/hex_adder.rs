@@ -37,7 +37,7 @@ pub fn hex_adder(
     if report.digits.is_empty() {
         return Err(Fault::Breaks(
             Rule::HexLines,
-            "Missing digit inputs".to_owned(),
+            "Inputs: expected hex digits, found none".to_owned(),
         ));
     }
     let lines = repeater_outputs::interface(blocks);
@@ -55,7 +55,7 @@ pub fn hex_adder(
         return Err(Fault::Breaks(
             Rule::HexLines,
             format!(
-                "Expected 2 operands, found {}",
+                "Operands: expected 2, found {}",
                 lines.inputs.iter().filter(|p| p.bits.len() > 1).count()
             ),
         ));
@@ -72,11 +72,14 @@ pub fn hex_adder(
             Role::Status
         } else {
             places.next().map(Role::Output).ok_or_else(|| {
-                Fault::Breaks(Rule::HexLines, format!(
-                    "Outputs: {} lines, a hex adder gives a sum and a carry \
-                     out",
-                    lines.outputs.len()
-                ))
+                Fault::Breaks(
+                    Rule::HexLines,
+                    format!(
+                        "Outputs: expected a sum and a carry out, found {} \
+                     lines",
+                        lines.outputs.len()
+                    ),
+                )
             })?
         };
         roles.mark(role, port.bits.iter().map(|bit| &bit.pos));
@@ -113,7 +116,7 @@ pub fn hex_adder(
     }
     let Some((file, run)) = found else {
         return Err(nearest.unwrap_or_else(|| {
-            Fault::Unfit("Missing digit operands".to_owned())
+            Fault::Unfit("Operands: expected hex digits, found none".to_owned())
         }));
     };
     Ok(HexAdderProbed {

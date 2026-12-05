@@ -77,24 +77,24 @@ impl fmt::Display for Reason {
 
 /// Why a build of a kind that takes hex digits, such as a hex adder, whose
 /// inputs are levers is not verified as one.
-pub const NO_HEX_INPUTS: &str = "Missing hex digit inputs";
+pub const NO_HEX_INPUTS: &str = "Inputs: expected hex digits, found none";
 
 /// Why an adder whose B is subtracted is not verified as an adder.
-pub const SUBTRACTS: &str = "Expected A + B, found A − B";
+pub const SUBTRACTS: &str = "Result: expected A + B, found A − B";
 
 /// Why an adder that adds is not verified as a subtractor.
-pub const ADDS: &str = "Expected A − B, found A + B";
+pub const ADDS: &str = "Result: expected A − B, found A + B";
 
 /// Why an inverted adder is not verified as an adder.
-pub const INVERTS_SUM: &str = "Expected sum as is, found sum inverted";
+pub const INVERTS_SUM: &str = "Sum: expected as is, found inverted";
 
 /// Why an adder is not verified as an inverted adder.
-pub const KEEPS_SUM: &str = "Expected sum inverted, found sum as is";
+pub const KEEPS_SUM: &str = "Sum: expected inverted, found as is";
 
 /// Why a build whose inputs take a signal strength, rather than a lever's
 /// on or off, is not recognized.
 pub const WITHOUT_LEVERS: &str =
-    "Expected levers, found signal-strength inputs";
+    "Inputs: expected levers, found signal-strength inputs";
 
 /// How a build stands against its category's test, which says whether it
 /// works: passing, failing, not tested though its category has a test, or

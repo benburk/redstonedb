@@ -208,11 +208,11 @@ async fn an_unrecognized_build_goes_up_unverified_under_a_blessed_category() {
     let pushed = schem::edit(&data, &piston).unwrap();
     unverified(
         check_file(&db, typed(), &pushed, true).await,
-        "Can't simulate piston",
+        "piston: the simulator doesn't model it",
     );
     unverified(
         check_file(&db, typed(), &adder(), false).await,
-        "Inputs and outputs can't be read",
+        "Inputs and outputs: expected to be read as its category's",
     );
     unverified(
         check_file(&db, typed(), &prepared("cca-8-dust-out", false), true)
@@ -221,7 +221,7 @@ async fn an_unrecognized_build_goes_up_unverified_under_a_blessed_category() {
     );
     unverified(
         check_file(&db, typed(), &common::fixture("hex-cca-8"), true).await,
-        "Expected levers, found signal-strength inputs",
+        "Inputs: expected levers, found signal-strength inputs",
     );
     let recognized = check(&db, given("adder")).await.unwrap();
     assert_eq!(recognized.details.unverified, None);

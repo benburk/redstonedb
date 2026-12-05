@@ -215,7 +215,9 @@ fn timed(
             break;
         }
         if t - start > i32::try_from(MAX_TICKS).unwrap_or(i32::MAX) {
-            bail!("Still changing {MAX_TICKS} ticks after its data");
+            bail!(
+                "Circuit: expected to settle after its data changed, still changing after {MAX_TICKS} ticks"
+            );
         }
         circuit.tick();
         t += 1;
@@ -592,7 +594,9 @@ fn data_latency(
             while circuit.step() {
                 tick += 1;
                 if tick > MAX_TICKS.cast_signed() {
-                    bail!("Still changing {MAX_TICKS} ticks after its data");
+                    bail!(
+                        "Circuit: expected to settle after its data changed, still changing after {MAX_TICKS} ticks"
+                    );
                 }
                 steps.push((tick, buses(circuit, register)[read_line.bus]));
             }

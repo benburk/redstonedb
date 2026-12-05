@@ -37,7 +37,9 @@ pub fn alu(
 ) -> Result<AluProbed, Fault> {
     let Some(out) = report.outputs.iter().max_by_key(|run| run.bits.len())
     else {
-        return Err(Fault::Unfit("Missing outputs".to_owned()));
+        return Err(Fault::Unfit(
+            "Outputs: expected some, found none".to_owned(),
+        ));
     };
     let width = out.bits.len();
     let status: Vec<Pos> = report
@@ -52,7 +54,7 @@ pub fn alu(
         .any(|run| run.bits != out.bits && run.bits.len() > 1)
     {
         return Err(Fault::Unfit(format!(
-            "Expected 1 output bus, found outputs of {} bits",
+            "Outputs: expected 1 bus, found lines of {} bits",
             lengths(&report.outputs)
         )));
     }
@@ -63,7 +65,7 @@ pub fn alu(
         .collect();
     let [first, second] = operands.as_slice() else {
         return Err(Fault::Unfit(format!(
-            "Expected 2 operands of width {width}, found {}",
+            "Operands: expected 2 of {width} bits, found {}",
             operands.len()
         )));
     };

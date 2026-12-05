@@ -263,13 +263,16 @@ fn cases(blocks: &Blocks) -> Result<Cases> {
     let mut interface = interface::read(blocks);
     interface::name_lines(Kind::Monostable.lines(), &mut interface);
     let [input] = interface.inputs.as_slice() else {
-        broken!("Expected 1 input, found {}", interface.inputs.len());
+        broken!("Inputs: expected 1, found {}", interface.inputs.len());
     };
     if input.control() {
-        broken!("Expected input A, found a control line");
+        broken!("A: expected an input bus, found a control line");
     }
     if input.signal_strength {
-        bail!("Input {}: signal strength not supported", input.name);
+        bail!(
+            "Input {}: expected levers, found a signal-strength input",
+            input.name
+        );
     }
     let width = input.bits.len();
     let outputs = output_bits(&interface)?;
@@ -282,7 +285,9 @@ fn cases(blocks: &Blocks) -> Result<Cases> {
     let inverted = match rest {
         0 => false,
         r if r == all => true,
-        _ => broken!("Output bits rest differently with A off"),
+        _ => broken!(
+            "Outputs: expected to rest the same with A off, found they differ"
+        ),
     };
     let changes = |circuit: &mut Circuit, flipped: Value, on: bool| {
         let a = if on { flipped } else { 0 };
@@ -346,7 +351,7 @@ fn output_bits(interface: &Interface) -> Result<Vec<(usize, usize)>> {
     }
     if outputs.len() != a.len() || outputs.iter().any(|o| o.bits.len() != 1) {
         let bits: usize = outputs.iter().map(|o| o.bits.len()).sum();
-        broken!("Expected output width {}, found {bits}", a.len());
+        broken!("Output: expected {} bits, found {bits}", a.len());
     }
     let distance = |from: [i32; 3], to: [i32; 3]| -> i32 {
         from.iter().zip(&to).map(|(f, t)| (f - t).pow(2)).sum()
@@ -365,7 +370,9 @@ fn output_bits(interface: &Interface) -> Result<Vec<(usize, usize)>> {
     taken.sort_unstable();
     taken.dedup();
     if taken.len() != nearest.len() {
-        broken!("Status lines don't each sit nearest a bit of A");
+        broken!(
+            "Status lines: expected each nearest a bit of A, found otherwise"
+        );
     }
     Ok(nearest.into_iter().map(|port| (port, 0)).collect())
 }
@@ -409,7 +416,7 @@ pub fn time(
     let found = cases(blocks)?;
     let edge = found.edge(dual);
     let Some(ticks) = found.pulse(edge) else {
-        bail!("No pulse to time");
+        bail!("Timing: expected a pulse to time, found none");
     };
     let triggered: Vec<&Case> = found
         .tried

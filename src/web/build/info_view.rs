@@ -7,6 +7,7 @@ use maud::{Markup, html};
 use crate::{
     build::{Build, Status, tag},
     category::{Logic, Measure},
+    interface::message::Level,
     simulate::Report,
     stack::StackDirection,
     web::{
@@ -20,6 +21,7 @@ use crate::{
             SECTION_TITLE, Tone, description, field,
             hover::{hover_note, hover_words},
             icons::{self, icon},
+            message::message,
             person::{name_badges, person_badge},
             summary::{self, search_link, size},
             text::{self, long_date, plural},
@@ -92,9 +94,12 @@ pub fn build_info(
                 _ if !s.file.conventional
                     && !matches!(s.status, Status::Passing | Status::Failing) =>
                 {
-                    p class="text-meta text-muted" {
-                        "Kept as built, so its inputs and outputs are not read."
-                    }
+                    (message(
+                        Level::Note,
+                        "Inputs and outputs: not read, as it is kept as uploaded and untested",
+                        &[],
+                        None,
+                    ))
                 }
                 Ok(file) => (interface_section(&file.analysis, report.and_then(Report::timing), report.and_then(Report::strength), report.map_or(&[], Report::output_strengths), &Inversions {
                     category: &s.category,
@@ -102,7 +107,7 @@ pub fn build_info(
                     found: report.map_or(&[], Report::inverted),
                 })),
                 Err(err) => {
-                    p class="text-meta text-muted" { "Inputs and outputs can't be read: " (err) }
+                    (message(Level::Error, &format!("File: can't be read: {err}"), &[], None))
                 }
             }
             @if let Ok(file) = file && !file.block_counts.is_empty() {

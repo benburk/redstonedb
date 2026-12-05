@@ -17,6 +17,7 @@ use crate::{
     web::{
         assets::FORM_JS,
         build::{
+            checks_view::problem_message,
             interface_view::{Inversions, interface_section},
             simulation_view::simulation_results,
         },
@@ -367,8 +368,8 @@ fn checks(page: &DetailsPage) -> Markup {
         // Not recognized as anything, what kept it from being so, before
         // any category is chosen; wrong cases are the test's to show.
         @if let File::Upload { recognized: None, problems, .. } = &page.file {
-            @for said in grouped_problems(problems) {
-                (check(State::Fail, &html! { (said) }))
+            @for (said, rule, places) in grouped_problems(problems) {
+                li { (problem_message(&said, rule, &places)) }
             }
         }
         (swap_checks(page))
@@ -386,7 +387,7 @@ fn checks(page: &DetailsPage) -> Markup {
 
 /// Each kind of problem once, but wrong cases, which are the test's to
 /// show; see [`problem::grouped`].
-fn grouped_problems(problems: &[Problem]) -> Vec<String> {
+fn grouped_problems(problems: &[Problem]) -> Vec<(String, Rule, Vec<String>)> {
     problem::grouped(problems.iter().filter(|p| p.rule != Rule::WrongCases))
 }
 
@@ -547,7 +548,7 @@ mod tests {
             Problem::new(
                 Rule::DataSwitchOnTopOrBottom,
                 vec![pos],
-                "Lever at {}: on bottom of block",
+                "Lever at {}: expected on the side of its block, found on the bottom",
                 &[pos],
             )
         };
@@ -557,16 +558,30 @@ mod tests {
             Problem::new(
                 Rule::InputDrivesNothing,
                 vec![[5, 0, 0]],
-                "Input at {}: drives nothing",
+                "Input at {}: expected to drive the circuit, found it drives nothing",
                 &[[5, 0, 0]],
             ),
             Problem::said(Rule::WrongCases, "1 of 4 cases wrong"),
         ];
+        let said: Vec<(String, Vec<String>)> = grouped_problems(&problems)
+            .into_iter()
+            .map(|(said, _, places)| (said, places))
+            .collect();
         assert_eq!(
-            grouped_problems(&problems),
+            said,
             [
-                "Lever at …: on bottom of block (2 places)",
-                "Input at (5, 0, 0): drives nothing",
+                (
+                    "Lever at …: expected on the side of its block, found on \
+                     the bottom"
+                        .to_owned(),
+                    vec!["(1, 0, 0)".to_owned(), "(3, 0, 0)".to_owned()]
+                ),
+                (
+                    "Input at (5, 0, 0): expected to drive the circuit, found \
+                     it drives nothing"
+                        .to_owned(),
+                    Vec::new()
+                ),
             ]
         );
     }

@@ -17,13 +17,15 @@ pub fn shifter(
 ) -> Result<OneInputProbed, Fault> {
     let [out] = report.outputs.as_slice() else {
         return Err(Fault::Unfit(format!(
-            "Expected 1 output bus, found outputs of {} bits",
+            "Outputs: expected 1 bus, found lines of {} bits",
             lengths(&report.outputs)
         )));
     };
     let width = out.bits.len();
-    let mut why =
-        Fault::Breaks(Rule::Buses, format!("Missing A of {width} levers"));
+    let mut why = Fault::Breaks(
+        Rule::Buses,
+        format!("A: expected {width} levers, found none"),
+    );
     for a in report.inputs.iter().filter(|run| run.bits.len() == width) {
         let mut roles = Roles::default();
         roles.mark(

@@ -382,8 +382,16 @@ async fn not_recognized(category: &Category, data: &[u8]) -> Reason {
             Reason::failing(first.message.clone())
         }
         _ => problem::grouped(&problems).into_iter().next().map_or_else(
-            || Reason::untested("Inputs and outputs can't be read"),
-            Reason::untested,
+            || {
+                Reason::untested(
+                    "Inputs and outputs: expected to be read as its \
+                     category's, found no reading",
+                )
+            },
+            |(said, _, places)| match places.len() {
+                0 => Reason::untested(said),
+                n => Reason::untested(format!("{said} ({n} places)")),
+            },
         ),
     }
 }

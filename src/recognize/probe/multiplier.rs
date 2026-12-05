@@ -62,14 +62,14 @@ pub fn multiplier(
         .collect();
     if operands.is_empty() {
         return Err(Fault::Unfit(format!(
-            "Expected A and B of one width, found inputs of {} bits",
+            "Operands: expected A and B the same width, found inputs of {} bits",
             lengths(&report.inputs)
         )));
     }
     let lines: Vec<&Run> = report.outputs.iter().collect();
     if lines.is_empty() || lines.len() > 3 {
         return Err(Fault::Unfit(format!(
-            "Expected 1 to 3 outputs, found {}",
+            "Outputs: expected 1 to 3, found {}",
             lines.len()
         )));
     }

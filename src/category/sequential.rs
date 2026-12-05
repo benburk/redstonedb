@@ -189,7 +189,10 @@ fn lines(blocks: &Blocks, kind: Kind) -> Result<(interface::Interface, Lines)> {
     let mut controls = Vec::new();
     for (i, port) in interface.inputs.iter().enumerate() {
         if port.signal_strength {
-            bail!("Input {}: signal strength not supported", port.name);
+            bail!(
+                "Input {}: expected levers, found a signal-strength input",
+                port.name
+            );
         }
         if port.control() {
             if port.bits.len() != 1 {
@@ -201,7 +204,7 @@ fn lines(blocks: &Blocks, kind: Kind) -> Result<(interface::Interface, Lines)> {
             }
             controls.push(i);
         } else if data.replace(i).is_some() {
-            broken!("Too many input buses");
+            broken!("Inputs: expected at most 1 bus, found more");
         }
     }
     let Some((state, port)) = interface
@@ -211,14 +214,14 @@ fn lines(blocks: &Blocks, kind: Kind) -> Result<(interface::Interface, Lines)> {
         .filter(|(_, port)| !port.status())
         .max_by_key(|(_, port)| port.bits.len())
     else {
-        broken!("Missing output");
+        broken!("Output: expected 1, found none");
     };
     if controls.is_empty() {
-        broken!("Missing control line");
+        broken!("Control line: expected 1, found none");
     }
     let width = port.bits.len();
     if width > 32 {
-        bail!("Too wide to simulate: {width} bits");
+        bail!("Width: expected at most 64 bits, found {width}");
     }
     let lines = Lines {
         data,
@@ -322,7 +325,7 @@ impl Machine<'_> {
             }
             self.apply(setter.0, 0)?;
         }
-        bail!("Never counts to {value}")
+        bail!("Counter: expected to count to {value}, found it never does")
     }
 
     /// Pulses `way` with A as it is, watching the value held tick by tick
@@ -354,7 +357,7 @@ impl Machine<'_> {
             if tick > MAX_TICKS.cast_signed() {
                 untested!(
                     Rule::StillChanging;
-                    "Still changing {MAX_TICKS} ticks after a pulse"
+                    "Circuit: expected to settle after a pulse, still changing after {MAX_TICKS} ticks"
                 );
             }
             let now = self.read();
@@ -533,7 +536,7 @@ fn find<'a>(
     let setter = setter(fresh, &all_ways, lines.width, kind)?;
     let found = operations(fresh, &all_ways, setter, lines.width)?;
     if !found.iter().any(|&(_, op)| op.shifts()) {
-        broken!("No control line shifts the value");
+        broken!("Control lines: expected one to shift the value, found none");
     }
     let mut tally = Tally::default();
     for &(way, op) in &found {
@@ -561,7 +564,7 @@ fn counter(
         lines.data_name.as_ref().map(|&(_, b)| b),
     ) else {
         broken!(
-            "Expected A, a clock, and a write enable, found {}",
+            "Inputs: expected A, a clock, and a write enable, found {}",
             lines
                 .data_name
                 .iter()
@@ -573,7 +576,7 @@ fn counter(
         );
     };
     if width != lines.width {
-        broken!("Expected A width {}, found {width}", lines.width);
+        broken!("A: expected {} bits, found {width}", lines.width);
     }
     if lines.controls.iter().any(|&port| {
         interface.inputs[port]
@@ -581,7 +584,7 @@ fn counter(
             .iter()
             .any(|bit| button(blocks, bit))
     }) {
-        broken!("Expected levers for clock and write enable, found a button");
+        broken!("Clock and write enable: expected levers, found a button");
     }
     let mut why = None;
     for line in 0..2 {
@@ -603,7 +606,9 @@ fn counter(
             }
         }
     }
-    Err(why.unwrap_or_else(|| anyhow::anyhow!("Never counts")))
+    Err(why.unwrap_or_else(|| {
+        anyhow::anyhow!("Counter: expected to count, found it never does")
+    }))
 }
 
 /// Whether input bit `bit` of `blocks` is pressed by a button.
@@ -623,7 +628,7 @@ fn counts<'a>(
 ) -> Result<Found> {
     let at = |name: &str| lines.names.iter().position(|line| line == name);
     let (Some(clock), Some(enable)) = (at("clock"), at("write enable")) else {
-        broken!("Missing clock or write enable");
+        broken!("Clock and write enable: expected both, found one or none");
     };
     let load = Way {
         pulse: clock,
@@ -637,14 +642,16 @@ fn counts<'a>(
     let mut machine = fresh()?;
     machine.apply(load, first)?;
     if machine.read() != first {
-        broken!("Clock with write enable on doesn't load A");
+        broken!(
+            "Clock: expected a pulse with write enable on to load A, found no load"
+        );
     }
     machine.apply(clock, 0)?;
     let got = machine.read();
     let Some(count @ (Op::Up | Op::Down)) =
         classify(first, 0, got, lines.width).filter(|_| got != first)
     else {
-        broken!("Clock pulse doesn't count: {first} → {got}");
+        broken!("Clock: expected a pulse to count, found {first} → {got}");
     };
     let setter = (load, Op::Load);
     let ways = vec![(clock, count), (load, Op::Load)];
@@ -779,7 +786,7 @@ fn toggle<'a>(
         (lines.controls.as_slice(), &lines.data_name, lines.width)
     else {
         broken!(
-            "Expected 1 input and 1 output bit, found {} and {}",
+            "Lines: expected 1 input and 1 output bit, found {} and {}",
             lines.controls.len() + usize::from(lines.data.is_some()),
             lines.width
         );
@@ -833,7 +840,7 @@ fn setter<'a>(
         }
     }
     broken!(
-        "Missing a control line that {}",
+        "Control lines: expected one that {}, found none",
         match kind {
             Kind::Counter => "counts",
             Kind::ShiftRegister | Kind::TFlipFlop => "loads A",
@@ -1044,7 +1051,7 @@ pub fn time(
         .iter()
         .find(|&&(_, op)| op.counts() || op.shifts())
     else {
-        bail!("No count or shift to time");
+        bail!("Timing: expected a count or shift to time, found none");
     };
     let load = found
         .ways

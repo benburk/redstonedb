@@ -183,12 +183,14 @@ fn ports(interface: &Interface) -> Result<Alu> {
     let (lines, operands): (Vec<usize>, Vec<usize>) =
         (0..interface.inputs.len()).partition(control);
     let &[a, b] = operands.as_slice() else {
-        broken!("Expected 2 operands, found {}", operands.len());
+        broken!("Operands: expected 2, found {}", operands.len());
     };
     let width = input_bits(&interface.inputs[a]);
     let b_width = input_bits(&interface.inputs[b]);
     if width != b_width {
-        broken!("A and B differ in width: {width} and {b_width} bits");
+        broken!(
+            "Operands: expected A and B the same width, found {width} and {b_width} bits"
+        );
     }
     let named = |i: &usize, names: &[&str]| {
         names.contains(&interface.inputs[*i].name.as_str())
@@ -206,7 +208,7 @@ fn ports(interface: &Interface) -> Result<Alu> {
         })
         .collect();
     if lines.is_empty() {
-        broken!("Missing control lines");
+        broken!("Control lines: expected some, found none");
     }
     let status = |i: &usize| interface.outputs[*i].status();
     let (statuses, data): (Vec<usize>, Vec<usize>) =
@@ -216,7 +218,7 @@ fn ports(interface: &Interface) -> Result<Alu> {
         .map(|&i| output_bits(interface, &interface.outputs[i]))
         .sum();
     if data_bits < width {
-        broken!("Expected output width at least {width}, found {data_bits}");
+        broken!("Output: expected at least {width} bits, found {data_bits}");
     }
     let says = |i: &usize, words: &[&str]| {
         let on = &interface.outputs[*i].words;
@@ -561,7 +563,9 @@ pub fn check(blocks: &Blocks, quick: bool) -> Result<Run> {
     let alu = polarized(blocks, &interface)?;
     let found = selections(blocks, &interface, &alu)?;
     if found.is_empty() {
-        broken!("No setting of the control lines gives an operation");
+        broken!(
+            "Control lines: expected settings that give operations, found none"
+        );
     }
     let mut runs = Vec::new();
     for selection in &found {
@@ -732,7 +736,7 @@ pub fn time(blocks: &Blocks, cancel: &AtomicBool) -> Result<Timing> {
             })
             .collect();
     if settings.is_empty() {
-        broken!("No operation to time");
+        broken!("Timing: expected an operation to time, found none");
     }
     timing::measure_controlled(
         blocks,

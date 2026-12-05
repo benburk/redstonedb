@@ -81,11 +81,11 @@ struct Input {
 
 /// What the upload page says of a build with no inputs, which tells how
 /// to mark one.
-pub const NO_INPUTS: &str = "Missing inputs";
+pub const NO_INPUTS: &str = "Inputs: expected some, found none";
 
 /// What the upload page says of a build with no outputs, which tells how
 /// to mark one.
-pub const NO_OUTPUTS: &str = "Missing outputs";
+pub const NO_OUTPUTS: &str = "Outputs: expected some, found none";
 
 /// The check of a build by function: its levers and buttons, its
 /// signal-strength inputs, and its outputs, each read by the block
@@ -136,7 +136,7 @@ fn unpowered_repeaters(blocks: &Blocks, report: &mut Report) {
             report,
             Rule::RepeaterWithoutInput,
             vec![at],
-            "Repeater at {}: nothing behind it",
+            "Repeater at {}: expected a lever behind it, found nothing",
             &[at],
         );
     }
@@ -510,7 +510,7 @@ fn input_block(blocks: &Blocks, switch: &Switch, report: &mut Report) -> bool {
             report,
             Rule::InputDrivesNothing,
             vec![block],
-            "Input at {}: drives nothing",
+            "Input at {}: expected to drive the circuit, found it drives nothing",
             &[block],
         );
     }

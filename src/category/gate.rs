@@ -87,20 +87,22 @@ impl Gate {
 pub(super) fn spec(interface: &Interface, gate: Gate) -> Result<Spec> {
     let &[a, b] = (0..interface.inputs.len()).collect::<Vec<_>>().as_slice()
     else {
-        broken!("Expected 2 inputs, found {}", interface.inputs.len());
+        broken!("Inputs: expected 2, found {}", interface.inputs.len());
     };
     let &[out] = (0..interface.outputs.len()).collect::<Vec<_>>().as_slice()
     else {
-        broken!("Expected 1 output, found {}", interface.outputs.len());
+        broken!("Outputs: expected 1, found {}", interface.outputs.len());
     };
     let width = interface.inputs[a].bits.len();
     let b_bits = interface.inputs[b].bits.len();
     let out_bits = interface.outputs[out].bits.len();
     if b_bits != width || out_bits != width {
         if b_bits != width {
-            broken!("A and B differ in width: {width} and {b_bits} bits");
+            broken!(
+                "Operands: expected A and B the same width, found {width} and {b_bits} bits"
+            );
         }
-        broken!("Expected output width {width}, found {out_bits}");
+        broken!("Output: expected {width} bits, found {out_bits}");
     }
     let pattern = gate.pattern();
     let mut bench = Bench::new(vec![a, b], vec![out], pattern);
@@ -125,12 +127,12 @@ const XNOR_NAND: &str = "A xnor B, A nand B";
 pub(super) fn nand_xnor(interface: &Interface) -> Result<Spec> {
     let &[a, b] = (0..interface.inputs.len()).collect::<Vec<_>>().as_slice()
     else {
-        broken!("Expected 2 inputs, found {}", interface.inputs.len());
+        broken!("Inputs: expected 2, found {}", interface.inputs.len());
     };
     let &[first, second] =
         (0..interface.outputs.len()).collect::<Vec<_>>().as_slice()
     else {
-        broken!("Expected 2 outputs, found {}", interface.outputs.len());
+        broken!("Outputs: expected 2, found {}", interface.outputs.len());
     };
     let width = interface.inputs[a].bits.len();
     let bits = |port: usize| interface.outputs[port].bits.len();
@@ -140,12 +142,12 @@ pub(super) fn nand_xnor(interface: &Interface) -> Result<Spec> {
     {
         if interface.inputs[b].bits.len() != width {
             broken!(
-                "A and B differ in width: {width} and {} bits",
+                "Operands: expected A and B the same width, found {width} and {} bits",
                 interface.inputs[b].bits.len()
             );
         }
         broken!(
-            "Expected width {width} on each output, found {} and {}",
+            "Outputs: expected {width} bits each, found {} and {}",
             bits(first),
             bits(second)
         );

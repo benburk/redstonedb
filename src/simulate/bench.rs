@@ -73,7 +73,7 @@ impl Bench {
             .find(|&(_, bits)| bits > super::MAX_WIDTH)
         {
             bail!(
-                "Too wide to simulate: {} has {bits} bits, at most {}",
+                "Input {}: expected at most {} bits, found {bits}",
                 interface.inputs[port].name,
                 super::MAX_WIDTH
             );
@@ -81,7 +81,7 @@ impl Bench {
         let bits: usize = self.output_widths(interface).iter().sum();
         if bits > Value::BITS as usize {
             bail!(
-                "Too wide to simulate: outputs have {bits} bits, at most {}",
+                "Outputs: expected at most {} bits, found {bits}",
                 Value::BITS
             );
         }

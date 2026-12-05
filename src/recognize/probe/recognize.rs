@@ -160,7 +160,7 @@ impl Subject {
                     Problem::new(
                         Rule::NotBusDrivable,
                         vec![lever],
-                        "Lever at {}: not bus-drivable",
+                        "Lever at {}: expected room for a repeater in its place, found none",
                         &[lever],
                     )
                 },
@@ -261,7 +261,10 @@ fn laid(
     if meant.is_none() && !Kind::probed().iter().any(fits) {
         problems.push(Problem::said(
             Rule::Lines,
-            format!("No category fits its lines: {}", subject.report.summary()),
+            format!(
+                "Lines: no category takes them. {}",
+                subject.report.summary()
+            ),
         ));
         return Ok(subject.unrecognized(problems));
     }
@@ -1145,7 +1148,7 @@ mod tests {
             found.problems,
             [Problem::said(
                 Rule::Lines,
-                "No category fits its lines: Inputs: switches 24, 24; \
+                "Lines: no category takes them. Inputs: switches 24, 24; \
                  comparators 1. Outputs: 1."
             )]
         );

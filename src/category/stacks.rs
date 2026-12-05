@@ -86,8 +86,8 @@ fn stacked(
     let widths = bench.widths(&interface);
     if widths[..2] != [bits, bits] {
         return Err(format!(
-            "Expected A and B width {bits} from {copies} copies, found {} \
-             and {}",
+            "Stacked copies: expected A and B of {bits} bits from {copies} \
+             copies, found {} and {}",
             widths[0], widths[1]
         ));
     }
@@ -99,8 +99,8 @@ fn stacked(
         .map_err(|err| err.to_string())?;
     if let Some(wrong) = seam.examples.first() {
         return Err(format!(
-            "Carry doesn't pass between copies: A={} B={} carry in={} → {}, \
-             expected {}",
+            "Stacked copies: expected the carry to pass between them, found \
+             A={} B={} carry in={} → {}, expected {}",
             wrong.inputs[0],
             wrong.inputs[1],
             wrong.inputs.get(2).copied().unwrap_or(0),
