@@ -132,7 +132,10 @@ pub async fn kept(
 /// solid blocks as probing does, which reading it as no category in
 /// particular may not, another category's try being the one it shows.
 /// `None` when probing reads it as none.
-async fn read_as(data: &[u8], category: &str) -> Result<Option<Prepared>> {
+pub(crate) async fn read_as(
+    data: &[u8],
+    category: &str,
+) -> Result<Option<Prepared>> {
     let probed = probed(data, category).await?;
     if probed == data {
         return Ok(None);
