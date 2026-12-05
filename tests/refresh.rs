@@ -468,3 +468,34 @@ async fn a_one_bit_carry_save_adder_must_stack() {
     let report = results::tested(&db, &id, false).await.unwrap().unwrap();
     assert!(report.passed(), "{report:?}");
 }
+
+/// A multiplier kept as built takes its upper product from the lines its
+/// file carries, as a conventional one does from its file: no detail its
+/// author gives says so, so it was left off, and a 32×32 multiplier giving
+/// 64 bits was named 32×32=32.
+#[tokio::test]
+async fn a_multiplier_kept_as_built_takes_its_upper_product_from_its_lines() {
+    let db = setup_test_db().await;
+    let typed = Details {
+        category: "multiplier".to_owned(),
+        ..Details::default()
+    };
+    let id = store(&db, "mult-8-calculate", typed).await;
+    sqlx::query("UPDATE build SET conventional = 0 WHERE id = ?")
+        .bind(&id)
+        .execute(&db)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM build_flag WHERE build_id = ?")
+        .bind(&id)
+        .execute(&db)
+        .await
+        .unwrap();
+
+    let report = results::refresh(&db, &id, true).await.unwrap();
+    assert!(report.is_some_and(|report| report.passed()));
+    let s = builds::get(&db, &id).await.unwrap().unwrap();
+    assert!(!s.file.conventional);
+    let flags: Vec<&str> = s.flags.iter().map(|flag| flag.name).collect();
+    assert_eq!(flags, ["upper_product"]);
+}

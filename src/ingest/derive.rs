@@ -116,7 +116,18 @@ impl Derived {
         if let Some(outputs) = found.outputs {
             self.specs.outputs = Some(outputs);
         }
-        if let Some(flags) = read::derived_flags(category, &interface) {
+        self.read_flags(category, &interface);
+    }
+
+    /// Takes the flags a build of `category` reads from its lines,
+    /// `interface`, as a multiplier's upper product, where its category
+    /// takes any from its file.
+    pub(super) fn read_flags(
+        &mut self,
+        category: &str,
+        interface: &interface::Interface,
+    ) {
+        if let Some(flags) = read::derived_flags(category, interface) {
             self.flags = flags;
         }
     }

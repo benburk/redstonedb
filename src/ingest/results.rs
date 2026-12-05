@@ -116,8 +116,15 @@ pub async fn refresh(
         return refresh_unverified(db, &s, &data, again).await;
     }
     let mut derived = Derived::of(&s);
+    let blocks = Blocks::read(&data)?;
     if s.file.conventional {
-        derived.read(&s.category, &Blocks::read(&data)?);
+        derived.read(&s.category, &blocks);
+    } else {
+        // Kept as built, its details are its author's, but a flag its
+        // category takes from the file is no detail its author gives, as a
+        // multiplier's upper product: it is read from the lines its file
+        // carries, found by probing it as its category; see `current_file`.
+        derived.read_flags(&s.category, &interface::read(&blocks));
     }
     let test = Test::of(&s.category, derived.specs.width);
     let mut ran = None;
