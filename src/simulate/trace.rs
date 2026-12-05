@@ -587,9 +587,10 @@ pub struct Tracer {
 }
 
 impl Tracer {
-    /// Sets up `blocks`, whose lines are `interface`.
+    /// Sets up `blocks`, whose lines are `interface`, compiled whole, as a
+    /// trace reads every block; see [`Circuit::whole`].
     pub fn new(blocks: &Blocks, interface: Interface) -> Result<Tracer> {
-        Self::with(blocks, interface, Circuit::new)
+        Self::with(blocks, interface, Circuit::whole)
     }
 
     /// Sets up `blocks` to run in the world itself, block by block, its

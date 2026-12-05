@@ -89,6 +89,19 @@ pub fn within<T>(limit: Duration, work: impl FnOnce() -> T) -> T {
     carried(Some(sooner), work)
 }
 
+/// Runs `work` to end `margin` before the work it is part of must, so
+/// that work has time left for what follows it; with no deadline set, as
+/// in the test suite, however long it takes.
+pub fn leaving<T>(margin: Duration, work: impl FnOnce() -> T) -> T {
+    match deadline() {
+        Some((at, limit)) => {
+            let sooner = at.checked_sub(margin).unwrap_or(at);
+            carried(Some((sooner, limit)), work)
+        }
+        None => work(),
+    }
+}
+
 /// Runs `work` under `deadline`, as a thread a timing spreads over runs
 /// under its parent's; the deadline before is back once it returns.
 pub fn carried<T>(deadline: Deadline, work: impl FnOnce() -> T) -> T {
@@ -132,6 +145,11 @@ mod tests {
             within(Duration::from_secs(10), || assert!(check().is_err()));
         });
         assert!(check().is_ok());
+        within(Duration::from_secs(1), || {
+            leaving(Duration::from_secs(2), || assert!(check().is_err()));
+            assert!(check().is_ok());
+        });
+        leaving(Duration::from_secs(2), || assert!(check().is_ok()));
         within(Duration::from_secs(10), || {
             assert!(check().is_ok());
             let deadline = deadline();

@@ -35,12 +35,13 @@ pub(crate) const MAX_TICKS: u32 = 1000;
 /// signal-strength input takes each digit's strength, and an output of a
 /// build with one shows a digit per block, its strength.
 ///
-/// A build is compiled by Redpiler, whose optimizations stay off: they keep only what drives a lamp or another
-/// component it can read back, and an output block is neither. A lamp in
-/// its place reads differently, lighting from a torch beside it or a
-/// powered block beside it, which do not power the block. So every
-/// component's state is written back to the world after each change, and
-/// each output block's power is worked out from its neighbours.
+/// A build is compiled by Redpiler and optimized, about twice as fast, with
+/// nothing pruned: its pruning keeps only what drives a lamp, and an output
+/// is read from the repeater or comparator on its block, which a lamp in
+/// its place would read differently. Every repeater, torch, and comparator's
+/// state is written back to the world after each change, but dust only
+/// where a test reads it, see [`Mode::Outputs`]; a trace, which reads any
+/// block, compiles the build whole.
 ///
 /// A signal-strength input's digits are each driven by the comparator the
 /// build has beside its dust, with an analog lever behind it set to the
@@ -97,6 +98,47 @@ pub(crate) fn panic_message(panic: &(dyn std::any::Any + Send)) -> String {
         .unwrap_or_else(|| "it panicked".to_owned())
 }
 
+/// How a circuit runs.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    /// In the world itself, block by block, as [`Circuit::in_world`] runs.
+    InWorld,
+    /// Compiled by Redpiler as it is, every block its own node, so the
+    /// world holds every block's state as it runs.
+    Whole,
+    /// Compiled by Redpiler and optimized, about twice as fast: dust is
+    /// folded into the links between components, and components doing the
+    /// same work merged, so the world holds a dust's state only where it is
+    /// read, the blocks [`read_at`] gives, while every repeater, torch, and
+    /// comparator keeps its own.
+    Outputs,
+}
+
+/// The blocks of `outputs` a test reads as the world holds them: the
+/// repeater or comparator on each bit's block, which shows the bit, and
+/// what is behind it, whose power is what arrives there, see
+/// [`Circuit::arriving_strengths`], with what is beside that, which
+/// powers it when it is a solid block.
+fn read_at(
+    world: &TestWorld,
+    outputs: &[(Vec<BlockPos>, bool)],
+) -> Vec<BlockPos> {
+    let mut read = Vec::new();
+    for &bit in outputs.iter().flat_map(|(bits, _)| bits) {
+        let top = bit.offset(BlockFace::Top);
+        read.push(top);
+        let facing = match world.get_block(top) {
+            Block::Repeater(repeater) => repeater.facing,
+            Block::Comparator(comparator) => comparator.facing,
+            _ => continue,
+        };
+        let behind = top.offset(facing.block_face());
+        read.push(behind);
+        read.extend(BlockFace::values().iter().map(|&f| behind.offset(f)));
+    }
+    read
+}
+
 /// How far the world reaches past the build on each side, west, east,
 /// north, and south, for the drivers of signal-strength inputs.
 const MARGIN: i32 = 2;
@@ -118,7 +160,14 @@ impl Circuit {
     /// priority, as the game runs them, where Redpiler runs them in the
     /// order of its compiled links. Slower, so for tracing one change.
     pub fn in_world(blocks: &Blocks, interface: &Interface) -> Result<Self> {
-        Self::set_up(blocks, interface, &[], false)
+        Self::set_up(blocks, interface, &[], Mode::InWorld)
+    }
+
+    /// Sets up `blocks` compiled whole, every block's state kept as it
+    /// runs, for reading any of them, such as a trace's dust; see
+    /// [`Mode::Whole`].
+    pub fn whole(blocks: &Blocks, interface: &Interface) -> Result<Self> {
+        Self::set_up(blocks, interface, &[], Mode::Whole)
     }
 
     /// Sets up `blocks`, whose interface is `interface`, with each input
@@ -130,16 +179,16 @@ impl Circuit {
         interface: &Interface,
         held: &[(usize, Value)],
     ) -> Result<Self> {
-        Self::set_up(blocks, interface, held, true)
+        Self::set_up(blocks, interface, held, Mode::Outputs)
     }
 
-    /// As [`Circuit::resting`], compiled by Redpiler when `redpiler` says or
-    /// it takes digits, else run block by block in the world.
+    /// As [`Circuit::resting`], run as `mode` says, compiled by
+    /// Redpiler whatever it says when it takes digits.
     fn set_up(
         blocks: &Blocks,
         interface: &Interface,
         held: &[(usize, Value)],
-        redpiler: bool,
+        mode: Mode,
     ) -> Result<Self> {
         let digits = interface.inputs.iter().any(|port| port.signal_strength);
         // Its levers as saved and no digit's driver placed, it settles as
@@ -206,7 +255,7 @@ impl Circuit {
             .collect::<Result<_>>()?;
         // A digit is driven only through Redpiler, by an analog lever, so a
         // build taking digits compiles even to run block by block.
-        let compiler = if !redpiler && !digits {
+        let compiler = if mode == Mode::InWorld && !digits {
             None
         } else {
             // Redpiler panics on a circuit it cannot compile, such as one
@@ -223,6 +272,8 @@ impl Circuit {
                 // Its levers may be driven at any strength.
                 let options = CompilerOptions {
                     analog_inputs: true,
+                    optimize: mode != Mode::Whole,
+                    keep: read_at(&world, &outputs),
                     ..CompilerOptions::default()
                 };
                 compiler.compile(
