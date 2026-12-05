@@ -334,10 +334,11 @@ async fn refresh_unverified(
 /// what standardizing breaks, as a file whose lines the conventions read
 /// otherwise, it would rank on no board for want of a step the site can
 /// take itself, as the 32×32 multiplier b7417bdb did once moved out of
-/// Other. Its file is evaluated standardized first, nothing written, and
-/// only one that passes as its category is taken: the build then reads by
-/// the conventions and is refreshed from that evaluation, its file
-/// standardized in place, see [`at_zero`]. `None` when it stays as it is.
+/// Other. Its file is laid as an upload of its category's is, its signs
+/// taken out, and evaluated so, nothing written; only one that passes as
+/// its category is taken: that file is put in its current version's
+/// place, the build then reads by the conventions, and it is refreshed
+/// from that evaluation. `None` when it stays as it is.
 async fn standardized(
     db: &SqlitePool,
     s: &Build,
@@ -349,9 +350,24 @@ async fn standardized(
     if !kept_working {
         return Ok(None);
     }
+    // Laid as an upload of its category is: read as its category, its
+    // signs taken out and lamps made solid blocks, then standardized. A
+    // file reading so already is standardized as it is.
+    let read = match publish::read_as(data, &s.category).await? {
+        Some(read) => read,
+        None => match prepare::prepare_for(
+            data,
+            Purpose::Standard {
+                keep_paste: s.file.keeps_paste,
+            },
+        ) {
+            Ok(standard) => standard,
+            Err(_) => return Ok(None),
+        },
+    };
     let e = {
         let _turn = CASES.acquire().await?;
-        let (data, category) = (data.to_vec(), s.category.clone());
+        let (data, category) = (read.data.clone(), s.category.clone());
         tokio::task::spawn_blocking(move || {
             evaluate::evaluate_as(&data, &category)
         })
@@ -369,7 +385,7 @@ async fn standardized(
         ..Details::of(s)
     };
     let build = details::Candidate {
-        data,
+        data: &read.data,
         conventional: true,
         passes: true,
     };
@@ -384,12 +400,14 @@ async fn standardized(
     builds::set_details(db, &s.id, &ready).await?;
     builds::set_import_details(db, &s.id, s.entry.imported_by.as_deref(), true)
         .await?;
+    // Its file as laid in its current version's place, the file its
+    // uploader sent kept with it.
+    versions::replace(db, &s.id, &read, versions::Replacing::InPlace).await?;
     let s = builds::get(db, &s.id)
         .await?
         .context("schematic vanished")?;
-    let evaluation = Arc::new(e);
-    keep_ahead(&s.file.sha256, evaluation);
-    refresh_evaluated(db, &s, data.to_vec(), true).await
+    keep_ahead(&s.file.sha256, Arc::new(e));
+    refresh_evaluated(db, &s, read.data.clone(), true).await
 }
 
 /// Brings build `s`, of a category whose details all come from
