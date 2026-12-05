@@ -60,6 +60,19 @@ pub fn evaluate_ahead(data: Vec<u8>, sha256: String) {
     });
 }
 
+/// Keeps `evaluation`, done already, of the file whose hash is `sha256`,
+/// as one started ahead is kept, for the build refreshed from it next to
+/// take, see [`taken_ahead`], rather than evaluate it again.
+pub(super) fn keep_ahead(sha256: &str, evaluation: Arc<Evaluation>) {
+    let cell = Ahead::new(OnceCell::new_with(Some(Some(evaluation))));
+    let mut ahead = AHEAD.lock().expect("the list is whole");
+    ahead.retain(|(hash, _)| hash != sha256);
+    ahead.push((sha256.to_owned(), cell));
+    if ahead.len() > AHEAD_KEPT {
+        ahead.remove(0);
+    }
+}
+
 /// The evaluation started ahead of the file whose hash is `sha256`, taken
 /// off the list; `None` when none was.
 pub(super) fn taken_ahead(sha256: &str) -> Option<Ahead> {
