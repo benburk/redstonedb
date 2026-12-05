@@ -469,33 +469,46 @@ async fn a_one_bit_carry_save_adder_must_stack() {
     assert!(report.passed(), "{report:?}");
 }
 
-/// A multiplier kept as built takes its upper product from the lines its
-/// file carries, as a conventional one does from its file: no detail its
-/// author gives says so, so it was left off, and a 32×32 multiplier giving
-/// 64 bits was named 32×32=32.
+/// A build kept as built that works is standardized once it passes so, as
+/// an upload of its category is, rather than ranking on no board for a
+/// step the site can take itself: so the 32×32 multiplier b7417bdb was
+/// left once moved out of Other, its upper product unread.
 #[tokio::test]
-async fn a_multiplier_kept_as_built_takes_its_upper_product_from_its_lines() {
+async fn a_working_build_kept_as_built_is_standardized() {
     let db = setup_test_db().await;
     let typed = Details {
         category: "multiplier".to_owned(),
         ..Details::default()
     };
     let id = store(&db, "mult-8-calculate", typed).await;
-    sqlx::query("UPDATE build SET conventional = 0 WHERE id = ?")
-        .bind(&id)
-        .execute(&db)
-        .await
-        .unwrap();
+    // It works: its test passed.
+    let report = results::refresh(&db, &id, false).await.unwrap();
+    assert!(report.is_some_and(|report| report.passed()));
+    sqlx::query(
+        "UPDATE build SET conventional = 0,
+            unverified = 'Inputs and outputs can''t be read'
+         WHERE id = ?",
+    )
+    .bind(&id)
+    .execute(&db)
+    .await
+    .unwrap();
     sqlx::query("DELETE FROM build_flag WHERE build_id = ?")
         .bind(&id)
         .execute(&db)
         .await
         .unwrap();
+    let kept = builds::get(&db, &id).await.unwrap().unwrap();
+    assert_eq!(kept.unranked().as_deref(), Some("kept as built"));
 
     let report = results::refresh(&db, &id, true).await.unwrap();
     assert!(report.is_some_and(|report| report.passed()));
     let s = builds::get(&db, &id).await.unwrap().unwrap();
-    assert!(!s.file.conventional);
+    assert!(s.file.conventional);
+    assert!(s.unverified.is_none());
+    assert!(s.ranks(), "{:?}", s.unranked());
+    // Its upper product read from its file, which no detail its author
+    // gives says, as a 32×32 multiplier giving 64 bits was named 32×32=32.
     let flags: Vec<&str> = s.flags.iter().map(|flag| flag.name).collect();
     assert_eq!(flags, ["upper_product"]);
 }

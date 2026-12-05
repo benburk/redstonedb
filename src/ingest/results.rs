@@ -10,9 +10,10 @@ use anyhow::{Context, Result};
 use sqlx::SqlitePool;
 
 use crate::{
-    build::Build,
+    build::{Build, Details},
     category::{self, Test},
     ingest::{
+        details,
         evaluate::{self, evaluate},
         prepare::{self, Purpose},
         publish, read,
@@ -27,7 +28,7 @@ use crate::{
 
 use super::{
     derive::Derived,
-    jobs::{CASES, TIMING, evaluated, run, taken_ahead, time},
+    jobs::{CASES, TIMING, evaluated, keep_ahead, run, taken_ahead, time},
 };
 
 /// Whether the file `data` carries its lines' roles, as one the site
@@ -111,6 +112,9 @@ pub async fn refresh(
     }
     if s.evaluated() {
         return refresh_evaluated(db, &s, data, again).await;
+    }
+    if let Some(report) = standardized(db, &s, &data).await? {
+        return Ok(Some(report));
     }
     if !s.verified() {
         return refresh_unverified(db, &s, &data, again).await;
@@ -323,6 +327,69 @@ async fn refresh_unverified(
     results::set(db, &s.id, test, (s.file.sha256.as_str(), None), &report)
         .await?;
     Ok(Some(report))
+}
+
+/// Build `s`, kept as built though it works, standardized when it passes
+/// its test so, as an upload of its category is: kept as built only for
+/// what standardizing breaks, as a file whose lines the conventions read
+/// otherwise, it would rank on no board for want of a step the site can
+/// take itself, as the 32×32 multiplier b7417bdb did once moved out of
+/// Other. Its file is evaluated standardized first, nothing written, and
+/// only one that passes as its category is taken: the build then reads by
+/// the conventions and is refreshed from that evaluation, its file
+/// standardized in place, see [`at_zero`]. `None` when it stays as it is.
+async fn standardized(
+    db: &SqlitePool,
+    s: &Build,
+    data: &[u8],
+) -> Result<Option<Report>> {
+    let kept_working = !s.file.conventional
+        && s.verified()
+        && category::behaviour(&s.category).evaluated;
+    if !kept_working {
+        return Ok(None);
+    }
+    let e = {
+        let _turn = CASES.acquire().await?;
+        let (data, category) = (data.to_vec(), s.category.clone());
+        tokio::task::spawn_blocking(move || {
+            evaluate::evaluate_as(&data, &category)
+        })
+        .await?
+    };
+    let e = match e {
+        Ok(e) if e.passes() && e.category == Some(s.category.as_str()) => e,
+        _ => return Ok(None),
+    };
+    // Read by the conventions now, it is judged so, as `rsdb set
+    // --conventional true` judges it: the reason it was kept as built, its
+    // lines unread, goes.
+    let details = Details {
+        unverified: None,
+        ..Details::of(s)
+    };
+    let build = details::Candidate {
+        data,
+        conventional: true,
+        passes: true,
+    };
+    let ready = match details::check(db, details, build, false).await? {
+        Ok(ready) => ready,
+        Err(why) => {
+            tracing::warn!(id = s.id, why, "kept as built: details refused");
+            return Ok(None);
+        }
+    };
+    tracing::info!(id = s.id, "standardized, as it passes so");
+    builds::set_details(db, &s.id, &ready).await?;
+    builds::set_import_details(db, &s.id, s.entry.imported_by.as_deref(), true)
+        .await?;
+    let s = builds::get(db, &s.id)
+        .await?
+        .context("schematic vanished")?;
+    let evaluation = Arc::new(e);
+    keep_ahead(&s.file.sha256, evaluation);
+    refresh_evaluated(db, &s, data.to_vec(), true).await
 }
 
 /// Brings build `s`, of a category whose details all come from
