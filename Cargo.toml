@@ -30,10 +30,10 @@ flate2 = "1.1.10"
 form_urlencoded = "1.2.2"
 maud = { version = "0.27.0", features = ["axum"] }
 # MCHPRS's redstone compiler, for simulating builds; not on crates.io.
-mchprs_blocks = { git = "https://github.com/benburk/MCHPRS", rev = "f53fd5d9d068aaf37b73b2f2b58cf171d9d42b2b" }
-mchprs_redpiler = { git = "https://github.com/benburk/MCHPRS", rev = "f53fd5d9d068aaf37b73b2f2b58cf171d9d42b2b" }
-mchprs_redstone = { git = "https://github.com/benburk/MCHPRS", rev = "f53fd5d9d068aaf37b73b2f2b58cf171d9d42b2b" }
-mchprs_world = { git = "https://github.com/benburk/MCHPRS", rev = "f53fd5d9d068aaf37b73b2f2b58cf171d9d42b2b", features = ["testing"] }
+mchprs_blocks = { git = "https://github.com/benburk/MCHPRS", rev = "520103f880a281478616636cf8251880c3a7c0db" }
+mchprs_redpiler = { git = "https://github.com/benburk/MCHPRS", rev = "520103f880a281478616636cf8251880c3a7c0db" }
+mchprs_redstone = { git = "https://github.com/benburk/MCHPRS", rev = "520103f880a281478616636cf8251880c3a7c0db" }
+mchprs_world = { git = "https://github.com/benburk/MCHPRS", rev = "520103f880a281478616636cf8251880c3a7c0db", features = ["testing"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls"] }
 serde = { version = "1.0.219", features = ["derive"] }
 serde_json = "1"

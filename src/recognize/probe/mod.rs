@@ -12,13 +12,14 @@ use std::{
     fmt,
     hash::{DefaultHasher, Hash, Hasher},
     sync::Mutex,
+    time::Duration,
 };
 
 use crate::{
     category::Test,
     interface::inspect::Run,
     schem::{Blocks, Pos, lines},
-    simulate,
+    simulate::{self, budget},
 };
 
 pub(crate) use crate::schem::lines::{Role, Roles};
@@ -151,12 +152,21 @@ impl fmt::Display for Fault {
     }
 }
 
+/// What a recognition keeps of its time for what follows a try whose
+/// full run it cuts short, see [`try_roles`]: writing the file with its
+/// roles and accepting it.
+const AFTER_TRY: Duration = Duration::from_millis(500);
+
 /// `roles` given to `data` and run through `test`, after a few telling
 /// cases when `quick_first`, so a try far from holding is not run in full:
 /// the file and its run when every case comes out right, else why not. A
-/// file that can't be read fails the outer result, ending the probe. The
-/// file carrying the roles is written only for a try that ran, as writing
-/// a large build's takes longer than most tries do.
+/// try whose telling cases all come out right but whose full run doesn't
+/// finish in the time the recognition has left is taken on the telling
+/// cases, as a large build's would never finish there: its test, run in
+/// full as the build is stored, has longer, and says whether every case
+/// holds. A file that can't be read fails the outer result, ending the
+/// probe. The file carrying the roles is written only for a try that ran,
+/// as writing a large build's takes longer than most tries do.
 fn try_roles(
     data: &[u8],
     roles: &Roles,
@@ -167,17 +177,25 @@ fn try_roles(
     let mut coloured = read(data).map_err(unfit)?;
     coloured.roles = Some(roles.clone());
     let file = || given(data, roles).map_err(unfit);
+    let mut telling = None;
     if quick_first {
         match test.quick(&coloured) {
-            Ok(run) if run.wrong == 0 => {}
+            Ok(run) if run.wrong == 0 => telling = Some(run),
             Ok(run) => return Ok(Err(Fault::wrong(&run, &file()?))),
             Err(err) => return Ok(Err(Fault::not_run(&err))),
         }
     }
-    Ok(match test.check(&coloured, false) {
-        Ok(run) if run.wrong == 0 => Ok((file()?, run)),
-        Ok(run) => Err(Fault::wrong(&run, &file()?)),
-        Err(err) => Err(Fault::not_run(&err)),
+    let full = match telling {
+        Some(_) => budget::leaving(AFTER_TRY, || test.check(&coloured, false)),
+        None => test.check(&coloured, false),
+    };
+    Ok(match (full, telling) {
+        (Ok(run), _) if run.wrong == 0 => Ok((file()?, run)),
+        (Ok(run), _) => Err(Fault::wrong(&run, &file()?)),
+        (Err(err), Some(telling)) if budget::ran_out(&err) => {
+            Ok((file()?, telling))
+        }
+        (Err(err), _) => Err(Fault::not_run(&err)),
     })
 }
 
