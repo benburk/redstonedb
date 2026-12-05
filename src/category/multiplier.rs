@@ -28,7 +28,7 @@ pub(super) fn spec(interface: &Interface) -> Result<Spec> {
         [line] if interface.inputs[*line].bits.len() == 1 => Some(*line),
         _ => untested!(
             Rule::TooManyControlLines;
-            "Expected at most 1 control line, found {}",
+            "Control lines: expected at most 1, found {}",
             lines
                 .iter()
                 .map(|&i| interface.inputs[i].name.as_str())
@@ -49,7 +49,7 @@ pub(super) fn spec(interface: &Interface) -> Result<Spec> {
     let pattern = match widths.len() {
         2 => "A × B",
         3 => "A × B + C",
-        n => broken!("Expected 2 or 3 operands, found {n}"),
+        n => broken!("Operands: expected 2 or 3, found {n}"),
     };
     let result: usize = outputs
         .iter()
@@ -58,7 +58,7 @@ pub(super) fn spec(interface: &Interface) -> Result<Spec> {
     let (a, b) = (widths[0], widths[1]);
     if result == 0 || result < a.max(b) || result > a + b {
         broken!(
-            "Expected output width {} to {}, found {result}",
+            "Output: expected {} to {} bits, found {result}",
             a.max(b),
             a + b
         );

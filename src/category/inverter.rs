@@ -28,7 +28,7 @@ pub(super) fn spec(interface: &Interface) -> Result<Spec> {
         .map(|&port| output_bits(interface, &interface.outputs[port]))
         .sum();
     if bits != width {
-        broken!("Expected output width {width}, found {bits}");
+        broken!("Output: expected {width} bits, found {bits}");
     }
     let pattern = format!("A xor {}", interface.inputs[line].name);
     Ok(Spec {
@@ -45,15 +45,15 @@ fn ports(interface: &Interface) -> Result<(usize, usize)> {
         .filter(|&i| interface.inputs[i].control())
         .collect();
     let &[line] = lines.as_slice() else {
-        broken!("Expected 1 control line, found {}", lines.len());
+        broken!("Control lines: expected 1, found {}", lines.len());
     };
     if interface.inputs.len() != 2 {
-        broken!("Expected 2 inputs, found {}", interface.inputs.len());
+        broken!("Inputs: expected 2, found {}", interface.inputs.len());
     }
     let a = 1 - line;
     if interface.inputs[a].signal_strength {
         bail!(
-            "Input {}: signal strength not supported",
+            "Input {}: expected levers, found a signal-strength input",
             interface.inputs[a].name
         );
     }

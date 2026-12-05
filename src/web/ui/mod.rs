@@ -8,6 +8,7 @@ pub(crate) mod editable;
 pub(crate) mod hover;
 pub(crate) mod icons;
 pub(crate) mod layout;
+pub(crate) mod message;
 pub(crate) mod person;
 pub(crate) mod summary;
 pub(crate) mod text;

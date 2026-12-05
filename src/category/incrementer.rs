@@ -44,7 +44,7 @@ pub(super) fn spec(
         })
         .collect();
     if kinds.is_empty() {
-        broken!("Missing control line");
+        broken!("Control line: expected 1, found none");
     }
     Ok(Spec { bench, kinds })
 }
@@ -107,12 +107,12 @@ fn incrementer_bench(interface: &Interface) -> Result<Bench> {
     let (lines, operands): (Vec<usize>, Vec<usize>) =
         (0..interface.inputs.len()).partition(control);
     let &[a] = operands.as_slice() else {
-        broken!("Expected 1 operand, found {}", operands.len());
+        broken!("Operands: expected 1, found {}", operands.len());
     };
     if lines.len() > 1 {
         broken!(
             rule: Rule::TooManyControlLines;
-            "Expected at most 1 control line, found {}",
+            "Control lines: expected at most 1, found {}",
             lines.len()
         );
     }
@@ -127,7 +127,7 @@ fn incrementer_bench(interface: &Interface) -> Result<Bench> {
         .sum();
     if !(bits..=bits + 1).contains(&result) {
         broken!(
-            "Expected output width {bits} or {}, found {result}",
+            "Output: expected {bits} or {} bits, found {result}",
             bits + 1
         );
     }

@@ -367,18 +367,18 @@ pub(super) fn ports(
         .filter(|&i| !interface.inputs[i].control())
         .collect();
     let &[data] = operands.as_slice() else {
-        broken!("Expected 1 data bus, found {}", operands.len());
+        broken!("Data bus: expected 1, found {}", operands.len());
     };
     if interface.inputs[data].signal_strength {
         bail!(
-            "Input {}: signal strength not supported",
+            "Input {}: expected levers, found a signal-strength input",
             interface.inputs[data].name
         );
     }
     let width = interface.inputs[data].bits.len();
     let buses: Vec<usize> = (0..interface.outputs.len()).collect();
     if buses.is_empty() {
-        broken!("Missing output bus");
+        broken!("Outputs: expected 1 bus, found none");
     }
     for &bus in &buses {
         let bits = output_bits(interface, &interface.outputs[bus]);
@@ -400,7 +400,7 @@ pub(super) fn ports(
     }) {
         broken!(
             rule: Rule::WriteControls;
-            "Expected levers for writes, found buttons"
+            "Writes: expected levers, found buttons"
         );
     }
     let mut register = Register {
@@ -417,17 +417,17 @@ pub(super) fn ports(
     if writes.is_empty() {
         broken!(
             rule: Rule::WriteControls;
-            "None of the {levers} levers writes a cell"
+            "Write levers: expected one per cell, found none of the {levers} levers writes"
         );
     }
     match kind {
         Kind::Register | Kind::Ram if reads.is_empty() => broken!(
             rule: Rule::RegisterControls;
-            "None of the {levers} levers reads a cell onto the bus"
+            "Read levers: expected one per cell, found none of the {levers} levers reads"
         ),
         Kind::Buffer if !reads.is_empty() => broken!(
             rule: Rule::BufferControls;
-            "Expected only write levers, found {} of {levers} reading",
+            "Levers: expected only writes, found {} of {levers} reading",
             reads.len()
         ),
         _ => {}
@@ -586,7 +586,9 @@ fn cells(
         }
         if let Some(cell) = cells.iter().find(|cell| cell.reads.is_empty()) {
             let [x, y, z] = cell.write.pos;
-            broken!("No read lever shows the cell written at ({x}, {y}, {z})");
+            broken!(
+                "Read levers: expected one to show the cell written at ({x}, {y}, {z}), found none"
+            );
         }
         return Ok(cells);
     }
@@ -605,7 +607,7 @@ fn cells(
             .collect());
     }
     broken!(
-        "Can't match {} read levers to {} write levers",
+        "Read levers: expected one for each write lever, found {} for {}",
         register.reads.len(),
         writes.len()
     );
@@ -648,7 +650,9 @@ fn held(
             .collect();
         if reads.is_empty() {
             let [x, y, z] = write_line.pos;
-            broken!("No output shows the cell written at ({x}, {y}, {z})");
+            broken!(
+                "Outputs: expected one to show the cell written at ({x}, {y}, {z}), found none"
+            );
         }
         let same = |cell: &Cell| {
             cell.reads.len() == reads.len()
@@ -660,7 +664,7 @@ fn held(
         for read in &reads {
             if std::mem::replace(&mut owned[read.bus], true) {
                 broken!(
-                    "Output {}: shows more than one cell",
+                    "Output {}: expected 1 cell, found more",
                     interface.outputs[register.buses[read.bus]].name
                 );
             }
@@ -672,7 +676,7 @@ fn held(
     }
     if let Some(bus) = owned.iter().position(|&owned| !owned) {
         broken!(
-            "Output {}: shows no cell",
+            "Output {}: expected 1 cell, found none",
             interface.outputs[register.buses[bus]].name
         );
     }

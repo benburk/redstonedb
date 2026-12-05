@@ -454,7 +454,7 @@ async fn a_one_bit_carry_save_adder_must_stack() {
     let id = store(&db, "rca-1-vert-output-out", typed).await;
     let report = results::tested(&db, &id, false).await.unwrap().unwrap();
     assert!(
-        matches!(&report, Report::Broken { reason } if reason == "Copies don't stack"),
+        matches!(&report, Report::Broken { reason } if reason == "Copies: expected to stack, found they don't"),
         "{report:?}"
     );
 

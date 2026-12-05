@@ -9,6 +9,7 @@
 use maud::{Markup, html};
 
 use crate::{
+    interface::message::Level,
     simulate::{Report, Run},
     web::{
         build::{
@@ -18,6 +19,7 @@ use crate::{
         },
         ui::{
             SECTION_TITLE, TABLE_CELL, TABLE_HEAD,
+            message::message,
             text::{dimensions, grouped},
         },
     },
@@ -245,20 +247,9 @@ fn lines_stage(known: &Known) -> Stage {
             }
         }
         @if let Some(why) = &unranked {
-            p class="mt-3 rounded-md bg-restriction px-3 py-2 text-on-restriction" {
-                strong { "Unranked: " (why) ". " }
-                @if known.s.unaligned {
-                    "Its buses aren't evenly spaced straight lines. "
-                } @else if !known.s.conventional {
-                    "It is kept as built, its lines read loosely. "
-                }
-                "It works and is listed, but ranks on no leaderboard."
-            }
+            div class="mt-3" { (unranked_message(why, known.s.unaligned, known.s.conventional)) }
         } @else if known.s.unaligned {
-            p class="mt-3 rounded-md bg-restriction px-3 py-2 text-on-restriction" {
-                strong { "Unaligned buses. " }
-                "Its buses aren't evenly spaced straight lines, so once it works it lists, but ranks on no leaderboard."
-            }
+            div class="mt-3" { (unranked_message("", true, known.s.conventional)) }
         }
         @if !problems.is_empty() {
             (problems_table(&problems))
@@ -306,23 +297,82 @@ fn problems_table(problems: &[Found]) -> Markup {
         h3 class="mt-4 mb-2 font-semibold" { "Problems" }
         ul class="flex flex-col gap-3" {
             @for problem in problems {
-                li {
-                    span class="block" { (problem.kind) }
-                    @if let Some(advice) = problem.rule.advice() {
-                        span class="block text-meta text-muted" {
-                            "Fix: " (advice.fix)
-                            @if let Some(section) = advice.section {
-                                " " a href={ "/about/recognized#" (section) } { "See the rule" }
-                            }
-                        }
-                    }
-                    @if !problem.places.is_empty() {
-                        p class="mt-1 font-mono text-meta text-muted" {
-                            (problem.places.len()) " at: " (problem.places.join(", "))
-                        }
-                    }
-                }
+                li { (problem_message(&problem.kind, problem.rule, &problem.places)) }
             }
         }
     }
+}
+
+/// A problem with a build's lines, `text`, breaking `rule`, at `places`, as
+/// a message: an error, with its rule's fix and a link to the rule.
+pub(crate) fn problem_message(
+    text: &str,
+    rule: crate::interface::problem::Rule,
+    places: &[String],
+) -> Markup {
+    let fix = rule.advice().map(|advice| {
+        html! {
+            (advice.fix)
+            @if let Some(section) = advice.section {
+                " " a href={ "/about/recognized#" (section) } { "See the rule" }
+            }
+        }
+    });
+    message(Level::Error, text, places, fix)
+}
+
+/// Why a working build ranks on no board, `why` as
+/// [`crate::build::Build::unranked`] says, in the grammar of
+/// [`crate::interface::message`]. Buses not laid evenly, or a build kept as
+/// built, which since the site standardizes any it can is one
+/// standardizing breaks, are the builder's to change; any other reason is
+/// said as stored.
+pub(crate) fn unranked_text(
+    why: &str,
+    unaligned: bool,
+    conventional: bool,
+) -> String {
+    if unaligned {
+        "Ranking: expected buses in evenly spaced straight lines, found them \
+         laid otherwise"
+            .to_owned()
+    } else if !conventional {
+        "Ranking: expected a standardized build, found it kept as uploaded, \
+         as standardizing breaks it"
+            .to_owned()
+    } else {
+        format!("Ranking: {why}")
+    }
+}
+
+/// [`unranked_text`] as a message: a limit, with what to do.
+pub(crate) fn unranked_message(
+    why: &str,
+    unaligned: bool,
+    conventional: bool,
+) -> Markup {
+    let rule = |section: &str| {
+        html! {
+            " " a href={ "/about/recognized#" (section) } { "See the rule" }
+        }
+    };
+    let fix = if unaligned {
+        Some(html! {
+            "Lay each bus in one evenly spaced line and upload a new version."
+            (rule("buses"))
+        })
+    } else if !conventional {
+        Some(html! {
+            "Make it follow the building conventions and upload a new version."
+            (rule("data-inputs"))
+        })
+    } else {
+        None
+    };
+    message(
+        Level::Limit,
+        &unranked_text(why, unaligned, conventional),
+        &[],
+        fix,
+    )
 }

@@ -37,18 +37,20 @@ pub fn digits(
     if report.digits.is_empty() {
         return Err(Fault::Breaks(
             Rule::HexLines,
-            "Missing digit inputs".to_owned(),
+            "Inputs: expected hex digits, found none".to_owned(),
         ));
     }
     let lines = repeater_outputs::interface(blocks);
     let [a] = lines.inputs.as_slice() else {
         return Err(Fault::Unfit(format!(
-            "Expected 1 input, found {}",
+            "Inputs: expected 1, found {}",
             lines.inputs.len()
         )));
     };
     if lines.outputs.is_empty() {
-        return Err(Fault::Unfit("Missing outputs".to_owned()));
+        return Err(Fault::Unfit(
+            "Outputs: expected some, found none".to_owned(),
+        ));
     }
     let digits: Vec<Pos> = a.bits.iter().map(|bit| bit.pos).collect();
     let given = |outputs: &mut dyn Iterator<Item = &[Pos]>| {

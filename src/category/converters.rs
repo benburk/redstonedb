@@ -41,7 +41,7 @@ pub(crate) const MIN_POPCOUNT: usize = 4;
 /// buffer's is.
 fn at_least_two(width: usize) -> Result<()> {
     if width < 2 {
-        broken!("Expected A of at least 2 bits, found {width}");
+        broken!("A: expected at least 2 bits, found {width}");
     }
     Ok(())
 }
@@ -56,7 +56,7 @@ pub(super) fn popcount(interface: &mut Interface) -> Result<Spec> {
     // Fewer, and its count is little more than its inputs: one bit's is
     // the bit itself, as a buffer's.
     if width < MIN_POPCOUNT {
-        broken!("Expected A of at least {MIN_POPCOUNT} bits, found {width}");
+        broken!("A: expected at least {MIN_POPCOUNT} bits, found {width}");
     }
     let needed = usize::BITS - width.leading_zeros();
     if let &[out] = bench.outputs.as_slice()
@@ -72,7 +72,7 @@ pub(super) fn popcount(interface: &mut Interface) -> Result<Spec> {
         .map(|&i| output_bits(interface, &interface.outputs[i]))
         .sum();
     if has < needed as usize {
-        broken!("Expected output width {needed}, found {has}");
+        broken!("Output: expected {needed} bits, found {has}");
     }
     Ok(Spec {
         bench,
@@ -88,14 +88,14 @@ pub(super) fn binary_to_hex(interface: &mut Interface) -> Result<Spec> {
     let bench = one_input_bench(interface)?;
     let width = bench.widths(interface)[0];
     let &[out] = bench.outputs.as_slice() else {
-        broken!("Expected 1 output, found {}", bench.outputs.len());
+        broken!("Outputs: expected 1, found {}", bench.outputs.len());
     };
     if width > 4 {
-        broken!("Expected A of at most 4 bits, found {width}");
+        broken!("A: expected at most 4 bits, found {width}");
     }
     if interface.outputs[out].bits.len() != 1 {
         broken!(
-            "Expected 1 output block, found {}",
+            "Output: expected 1 block, found {}",
             interface.outputs[out].bits.len()
         );
     }
@@ -120,7 +120,7 @@ pub(super) fn hex_to_binary(interface: &mut Interface) -> Result<Spec> {
         .map(|&i| output_bits(interface, &interface.outputs[i]))
         .sum();
     if has < width {
-        broken!("Expected output width {width}, found {has}");
+        broken!("Output: expected {width} bits, found {has}");
     }
     Ok(Spec {
         bench,
@@ -131,7 +131,7 @@ pub(super) fn hex_to_binary(interface: &mut Interface) -> Result<Spec> {
 /// Refuses a build of digits whose A has levers.
 fn takes_digits(interface: &Interface) -> Result<()> {
     if !interface.inputs[0].signal_strength {
-        broken!("Expected hex digits on A, found levers");
+        broken!("A: expected hex digits, found levers");
     }
     Ok(())
 }
@@ -146,7 +146,7 @@ pub(super) fn hex_input_spread(interface: &Interface) -> Result<Spec> {
     let has: usize = bench.output_widths(interface).iter().sum();
     if !has.is_multiple_of(width) || has / width < 2 {
         broken!(
-            "Expected a multiple of {} output digits, at least {}, found {}",
+            "Output: expected a multiple of {} digits, at least {}, found {}",
             width / 4,
             width / 2,
             has / 4
@@ -172,9 +172,9 @@ pub(super) fn hex_max(interface: &Interface) -> Result<Spec> {
     let has: usize = bench.output_widths(interface).iter().sum();
     if width < 8 || has != 4 {
         if width < 8 {
-            broken!("Expected A of at least 2 digits, found {}", width / 4);
+            broken!("A: expected at least 2 digits, found {}", width / 4);
         }
-        broken!("Expected 1 output digit, found {}", has / 4);
+        broken!("Output: expected 1 digit, found {}", has / 4);
     }
     Ok(Spec {
         bench,
@@ -204,7 +204,7 @@ pub(super) fn threshold(interface: &Interface) -> Result<Spec> {
         || interface.outputs[bench.outputs[0]].bits.len() != 1
     {
         broken!(
-            "Expected 1 output bit, found {}",
+            "Output: expected 1 bit, found {}",
             output_count(interface, &bench)
         );
     }
@@ -233,7 +233,7 @@ pub(super) fn parity(interface: &Interface) -> Result<Spec> {
         || interface.outputs[bench.outputs[0]].bits.len() != 1
     {
         broken!(
-            "Expected 1 output bit, found {}",
+            "Output: expected 1 bit, found {}",
             output_count(interface, &bench)
         );
     }
@@ -261,16 +261,16 @@ fn output_count(interface: &Interface, bench: &Bench) -> usize {
 pub(super) fn one_input_bench(interface: &Interface) -> Result<Bench> {
     let control = |port: &&Port| port.control();
     if let Some(line) = interface.inputs.iter().find(control) {
-        bail!("Expected no control lines, found {}", line.name);
+        bail!("Control lines: expected none, found {}", line.name);
     }
     if interface.inputs.len() != 1 {
-        broken!("Expected 1 input, found {}", interface.inputs.len());
+        broken!("Inputs: expected 1, found {}", interface.inputs.len());
     }
     let outputs: Vec<usize> = (0..interface.outputs.len())
         .filter(|&i| !interface.outputs[i].status())
         .collect();
     if outputs.is_empty() {
-        broken!("Missing output");
+        broken!("Output: expected 1, found none");
     }
     Ok(Bench::new(vec![0], outputs, ""))
 }

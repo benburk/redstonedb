@@ -16,7 +16,7 @@ use crate::{
         build::{
             actions_view::{actions_menu, download_dialog, favorite_button},
             checks::{Known, Subject},
-            checks_view::checks_section,
+            checks_view::{checks_section, unranked_text},
             download::Colours,
             info_view::build_info,
             simulation_view::cases_pending,
@@ -191,23 +191,23 @@ fn verdicts(s: &Build, report: Option<&Report>) -> Vec<Verdict> {
     let status = {
         let note = match (s.status, report) {
             (Status::Passing, Some(Report::Ran(run))) => format!(
-                "All {} cases of {} right.",
+                "Test: all {} cases of {} right",
                 grouped(run.cases),
                 run.pattern
             ),
             (Status::Failing, Some(Report::Ran(run))) => format!(
-                "{} of {} cases of {} wrong; see which in its checks.",
-                grouped(run.wrong),
+                "Test: expected all {} cases of {} right, found {} wrong; \
+                 see which under Checks",
                 grouped(run.cases),
-                run.pattern
+                run.pattern,
+                grouped(run.wrong)
             ),
             (
                 _,
                 Some(Report::Broken { reason } | Report::Skipped { reason }),
             ) => reason.clone(),
             (Status::NoTest, _) => {
-                "The site has no test for its category and width yet."
-                    .to_owned()
+                "Test: none yet for its category and width".to_owned()
             }
             _ => s.unverified.as_deref().unwrap_or_default().to_owned(),
         };
@@ -226,7 +226,7 @@ fn verdicts(s: &Build, report: Option<&Report>) -> Vec<Verdict> {
         verdicts.push((
             "unranked",
             Tone::Warn,
-            format!("Listed, but on no leaderboard: {why}."),
+            unranked_text(&why, s.unaligned, s.file.conventional),
         ));
     }
     verdicts

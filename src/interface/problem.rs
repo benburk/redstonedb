@@ -176,102 +176,85 @@ impl Rule {
         }
     }
 
-    /// What to change to keep it, in a sentence or two.
+    /// What to do about it, in one short imperative sentence; or, where
+    /// the fault is the site's and not the build's, that there is nothing
+    /// to fix. See `docs/messages.md`.
     fn fix(self) -> Option<&'static str> {
         Some(match self {
             Rule::NoInputs => {
-                "Put a lever on the side of each input bit's block, one \
-                 line of levers for each input, or for a hex digit a \
-                 comparator with air behind it."
+                "Put a lever on the side of each input bit's block."
             }
             Rule::NoOutputs => {
-                "Give each output bit a repeater, or a comparator, that \
-                 powers nothing, the block in front of it air, on a block \
-                 of any kind."
+                "Put a repeater or comparator facing air on each output \
+                 bit's block."
             }
             Rule::InputAtBottom | Rule::OutputAtBottom => {
-                "Save the build with the block under it, so the file holds \
-                 what it stands on."
+                "Save the build again with the block under it included."
             }
             Rule::SwitchOnTopOrBottom | Rule::DataSwitchOnTopOrBottom => {
-                "Put it on the side of its block."
+                "Move the lever to the side of its block."
             }
             Rule::InputBlockNotSolid => {
-                "Put it on a full solid block, such as concrete, wool, or a \
-                 lamp."
+                "Put the lever on a full solid block, such as concrete."
             }
             Rule::SwitchTouchesRedstone => {
-                "Move it so it touches only its own block, and no other \
-                 redstone."
+                "Move the lever so it touches only its own block."
             }
             Rule::InputBlockWiring => {
-                "Wire each input's block into the circuit from the side, \
-                 with no redstone above or below it."
+                "Wire the input's block in from the side, with no redstone \
+                 above or below it."
             }
             Rule::InputDrivesNothing => {
-                "Wire the input's block into the circuit, or take the input \
-                 out."
+                "Wire the input's block into the circuit, or remove the \
+                 input."
             }
             Rule::RepeaterWithoutInput => {
-                "To make it an input, put a block behind it with a lever \
-                 on the block's side."
+                "Put a block with a lever behind the repeater, or remove \
+                 the repeater."
             }
             Rule::NoRoomForRepeater | Rule::BlockBehindLever => {
-                "Clear that block, so a repeater could drive the input in \
-                 place of its lever, as a bus would."
+                "Clear that block so a repeater could replace the lever."
             }
             Rule::NotBusDrivable => {
-                "Leave room for a repeater where the lever is, so a bus \
-                 could drive the input."
+                "Leave room for a repeater where the lever is."
             }
             Rule::HexLines => {
-                "Give a hex adder two buses of comparators with air behind \
-                 them, A and B, one for each digit, and its sum a bus of \
-                 repeaters or comparators facing air."
+                "Give each hex digit a comparator with air behind it, and \
+                 the sum a bus of repeaters or comparators facing air."
             }
             Rule::Buses => {
-                "Put each input's levers in one evenly spaced line, one for \
-                 each bit, every input as wide as A."
+                "Put each input's levers in one evenly spaced line, every \
+                 input as wide as A."
             }
             Rule::WithoutLevers => {
-                "Put a lever on each input bit's block. If its inputs take \
-                 a hex digit each, a comparator with air behind it, upload \
-                 it as a Hex Adder."
+                "Put a lever on each input bit's block, or upload it as a \
+                 Hex Adder if it takes hex digits."
             }
             Rule::RegisterControls => {
-                "Give each cell a lever that writes it, turned on and off, \
-                 and a lever that reads it onto the bus. One that shows \
-                 what it holds all the time is a Buffer."
+                "Give each cell a write lever and a read lever, or upload \
+                 it as a Buffer if it shows its cells all the time."
             }
             Rule::BufferControls => {
-                "Take out its read levers, or upload it as a Register, \
-                 which reads each cell with a lever."
+                "Remove the read levers, or upload it as a Register."
             }
-            Rule::WriteControls => {
-                "Give each cell a lever that writes it, turned on and off, \
-                 in place of a button."
-            }
+            Rule::WriteControls => "Replace each write button with a lever.",
             Rule::TooManyControlLines => {
-                "Take out every control line but the one its category \
-                 takes, so a multiplier keeps only calculate."
+                "Remove every control line but the one its category takes."
             }
             Rule::WrongCases => {
-                "See which cases fail under Simulation, fix the circuit, \
-                 and upload it as a new version."
+                "Fix the cases listed under Test and upload a new version."
             }
             Rule::NotSimulated => {
-                "The simulator doesn't model it yet, so the build can't be \
-                 tested. Build it from parts the simulator models to verify \
-                 it."
+                "Nothing to fix in the build: the simulator doesn't model \
+                 that block yet. Rebuild without it to have it tested."
             }
             Rule::StillChanging => {
-                "Make sure it comes to rest once its inputs stop: take out \
-                 any clock or loop that keeps it changing."
+                "Remove any clock or loop that keeps it changing once its \
+                 inputs stop."
             }
             Rule::TookTooLong => {
-                "Upload a narrower version, or one of fewer copies: the \
-                 simulator ran out of the time the site gives a build \
-                 before it was done."
+                "Nothing to fix in the build: it is larger than the site \
+                 can simulate in its time limit."
             }
             Rule::Lines | Rule::Other => return None,
         })
@@ -337,25 +320,29 @@ impl Problem {
     }
 }
 
-/// Each kind of problem among `problems` once: as said, at its one place,
-/// or with its places counted, as `Lever at …: on bottom of block (16
-/// places)`.
+/// Each kind of problem among `problems` once, with the rule it breaks:
+/// as said, at its one place, or as its kind, its places left out, with
+/// each place it is, as `Lever at …: expected on the side of its block,
+/// found on the bottom` at 16 places.
 pub fn grouped<'a>(
     problems: impl IntoIterator<Item = &'a Problem>,
-) -> Vec<String> {
-    let mut kinds: Vec<(String, &Problem, usize)> = Vec::new();
+) -> Vec<(String, Rule, Vec<String>)> {
+    let mut kinds: Vec<(String, &Problem, Vec<String>)> = Vec::new();
     for problem in problems {
         let kind = problem.kind();
+        let places: Vec<String> =
+            problem.places.iter().copied().map(place).collect();
+        let at = places.join(" → ");
         match kinds.iter_mut().find(|(k, _, _)| *k == kind) {
-            Some((_, _, n)) => *n += 1,
-            None => kinds.push((kind, problem, 1)),
+            Some((_, _, all)) => all.push(at),
+            None => kinds.push((kind, problem, vec![at])),
         }
     }
     kinds
         .into_iter()
-        .map(|(kind, first, n)| match n {
-            1 => first.message.clone(),
-            n => format!("{kind} ({n} places)"),
+        .map(|(kind, first, places)| match places.len() {
+            1 => (first.message.clone(), first.rule, Vec::new()),
+            _ => (kind, first.rule, places),
         })
         .collect()
 }
@@ -370,16 +357,20 @@ mod tests {
         let problem = Problem::new(
             Rule::SwitchTouchesRedstone,
             vec![[5, 2, 3], [4, 2, 3]],
-            "Lever at {}: touches repeater at {}",
+            "Lever at {}: expected to touch only its block, found a repeater at {}",
             &[[5, 2, 3], [4, 2, 3]],
         );
         assert_eq!(
             problem.message,
-            "Lever at (5, 2, 3): touches repeater at (4, 2, 3)"
+            "Lever at (5, 2, 3): expected to touch only its block, found a repeater at (4, 2, 3)"
         );
-        assert_eq!(problem.kind(), "Lever at …: touches repeater at …");
-        let plain = Problem::said(Rule::Lines, "Missing outputs");
-        assert_eq!(plain.kind(), "Missing outputs");
+        assert_eq!(
+            problem.kind(),
+            "Lever at …: expected to touch only its block, found a repeater at …"
+        );
+        let plain =
+            Problem::said(Rule::Lines, "Outputs: expected some, found none");
+        assert_eq!(plain.kind(), "Outputs: expected some, found none");
     }
 
     /// Every rule a problem can break, but those with nothing more to say,

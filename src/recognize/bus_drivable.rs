@@ -27,7 +27,7 @@ pub fn inspect_file(data: &[u8]) -> Result<Report> {
                 &mut report,
                 Rule::NotBusDrivable,
                 vec![lever],
-                "Lever at {}: not bus-drivable",
+                "Lever at {}: expected room for a repeater in its place, found none",
                 &[lever],
             );
         }

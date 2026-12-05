@@ -237,9 +237,9 @@ impl Circuit {
                         // fails rather than going untested.
                         if !read {
                             broken!(
-                                "Output {} has a block with no repeater or \
-                                 comparator on it, which is how an output is \
-                                 read.",
+                                "Output {}: expected a repeater or \
+                                 comparator on each bit's block, found a \
+                                 block without one",
                                 port.name
                             );
                         }
@@ -288,7 +288,10 @@ impl Circuit {
             match built {
                 Ok(redpiler) => Some(redpiler),
                 Err(panic) => {
-                    bail!("Can't simulate: {}", panic_message(&*panic))
+                    bail!(
+                        "Circuit: the simulator can't compile it: {}",
+                        panic_message(&*panic)
+                    )
                 }
             }
         };
@@ -427,7 +430,7 @@ impl Circuit {
             if ticks == MAX_TICKS {
                 untested!(
                 Rule::StillChanging;
-                "Still changing {MAX_TICKS} ticks after its inputs changed"
+                "Circuit: expected to settle, still changing {MAX_TICKS} ticks after its inputs changed"
                 );
             }
             self.advance();
@@ -865,8 +868,8 @@ fn drivers(
                 .filter(|input| !taken.contains(&input.behind()))
                 .with_context(|| {
                     format!(
-                        "A digit of input {} has no comparator of its own, \
-                         with nothing behind it, for the simulator to drive.",
+                        "Input {}: expected a comparator with air behind \
+                         it for each digit, found a digit without one",
                         port.name
                     )
                 })?;
@@ -945,7 +948,10 @@ pub(crate) fn compile_graph(blocks: &Blocks) -> Result<CompileGraph> {
         )
     }))
     .map_err(|panic| {
-        anyhow::anyhow!("Can't simulate: {}", panic_message(&*panic))
+        anyhow::anyhow!(
+            "Circuit: the simulator can't compile it: {}",
+            panic_message(&*panic)
+        )
     })
 }
 
@@ -1238,7 +1244,7 @@ fn settle_world(world: &mut TestWorld, [x, y, z]: Pos) -> Result<()> {
         if ticks == MAX_TICKS {
             untested!(
                 Rule::StillChanging;
-                "Still changing {MAX_TICKS} ticks after loading"
+                "Circuit: expected to settle after loading, still changing after {MAX_TICKS} ticks"
             );
         }
         ticks += 1;
@@ -1276,7 +1282,7 @@ fn levers(blocks: &Blocks, port: &Port) -> Result<Vec<Lever>> {
     if port.signal_strength {
         untested!(
             Rule::WithoutLevers;
-            "Couldn't recognize input {} without levers.",
+            "Input {}: expected levers, found none",
             port.name
         );
     }
@@ -1370,7 +1376,7 @@ fn block(state: &str) -> Result<Block> {
     let Some(mut block) = Block::from_name(id).filter(|_| known) else {
         untested!(
             Rule::NotSimulated;
-            "Can't simulate {}",
+            "{}: the simulator doesn't model it",
             name.replace('_', " ")
         );
     };
@@ -1422,7 +1428,7 @@ mod tests {
     fn a_block_it_does_not_model_is_refused_by_name() {
         let err =
             block("minecraft:piston[extended=false,facing=up]").unwrap_err();
-        assert_eq!(err.to_string(), "Can't simulate piston");
+        assert_eq!(err.to_string(), "piston: the simulator doesn't model it");
     }
 
     #[test]

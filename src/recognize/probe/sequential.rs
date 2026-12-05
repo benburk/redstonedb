@@ -29,7 +29,9 @@ pub fn sequential(
 ) -> Result<SequentialProbed, Fault> {
     let Some(held) = report.outputs.iter().max_by_key(|run| run.bits.len())
     else {
-        return Err(Fault::Unfit("Missing outputs".to_owned()));
+        return Err(Fault::Unfit(
+            "Outputs: expected some, found none".to_owned(),
+        ));
     };
     let width = held.bits.len();
     if report
@@ -38,7 +40,7 @@ pub fn sequential(
         .any(|run| run.bits != held.bits && run.bits.len() > 1)
     {
         return Err(Fault::Unfit(format!(
-            "Expected 1 output bus, found outputs of {} bits",
+            "Outputs: expected 1 bus, found lines of {} bits",
             lengths(&report.outputs)
         )));
     }

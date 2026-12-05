@@ -25,12 +25,12 @@ pub(super) fn spec(interface: &Interface) -> Result<Spec> {
     let (lines, operands): (Vec<usize>, Vec<usize>) =
         (0..interface.inputs.len()).partition(control);
     let &[a] = operands.as_slice() else {
-        broken!("Expected 1 operand, found {}", operands.len());
+        broken!("Operands: expected 1, found {}", operands.len());
     };
     if lines.len() > 1 {
         broken!(
             rule: Rule::TooManyControlLines;
-            "Expected at most 1 control line, found {}",
+            "Control lines: expected at most 1, found {}",
             lines.len()
         );
     }
@@ -42,7 +42,7 @@ pub(super) fn spec(interface: &Interface) -> Result<Spec> {
         .sum();
     if !(width..=width + 1).contains(&bits) {
         broken!(
-            "Expected output width {width} or {}, found {bits}",
+            "Output: expected {width} or {} bits, found {bits}",
             width + 1
         );
     }

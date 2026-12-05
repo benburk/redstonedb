@@ -123,7 +123,7 @@ pub fn check() -> Result<()> {
     {
         untested!(
             Rule::TookTooLong;
-            "Took too long to simulate: over {} seconds",
+            "Simulation: stopped at the {}-second limit",
             limit.as_secs_f32()
         );
     }
@@ -139,7 +139,7 @@ mod tests {
         assert!(check().is_ok());
         within(Duration::ZERO, || {
             let err = check().unwrap_err();
-            assert!(err.to_string().contains("Took too long to simulate"));
+            assert!(err.to_string().contains("stopped at the"));
             assert!(ran_out(&err));
             // Work within it has no more time than it.
             within(Duration::from_secs(10), || assert!(check().is_err()));

@@ -34,12 +34,12 @@ const CARRY_SUM: &str = "maj(A, B, C), A xor B xor C";
 pub(super) fn spec(interface: &Interface) -> Result<Spec> {
     let &[a, b, c] = (0..interface.inputs.len()).collect::<Vec<_>>().as_slice()
     else {
-        broken!("Expected 3 inputs, found {}", interface.inputs.len());
+        broken!("Inputs: expected 3, found {}", interface.inputs.len());
     };
     let &[first, second] =
         (0..interface.outputs.len()).collect::<Vec<_>>().as_slice()
     else {
-        broken!("Expected 2 outputs, found {}", interface.outputs.len());
+        broken!("Outputs: expected 2, found {}", interface.outputs.len());
     };
     let width = interface.inputs[a].bits.len();
     let input = |port: usize| interface.inputs[port].bits.len();
@@ -50,8 +50,8 @@ pub(super) fn spec(interface: &Interface) -> Result<Spec> {
         || output(second) != width
     {
         broken!(
-            "Expected width {width} on each input and output, found A {width}, \
-             B {}, C {}, outputs {} and {}",
+            "Lines: expected {width} bits each, found A {width}, B {}, C {}, \
+             outputs {} and {}",
             input(b),
             input(c),
             output(first),
@@ -201,7 +201,7 @@ fn stacks(blocks: &Blocks) -> Result<()> {
     let data = blocks.encode()?;
     let found = CARRY_SAVE_ADDER.stacking(&data);
     if matches!(found, Some(Stacking::Not { .. })) && budget::check().is_ok() {
-        broken!("Copies don't stack");
+        broken!("Copies: expected to stack, found they don't");
     }
     Ok(())
 }

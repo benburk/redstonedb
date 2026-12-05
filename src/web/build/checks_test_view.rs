@@ -5,6 +5,7 @@
 use maud::{Markup, html};
 
 use crate::{
+    interface::message::Level,
     simulate::{BitCount, Report, Run, Stacking, Step, Tried},
     stack::StackDirection,
     web::{
@@ -13,7 +14,7 @@ use crate::{
             checks_view::Stage,
             simulation_view::{cell_faults, shown, timing_section},
         },
-        ui::{self, TABLE_CELL, TABLE_HEAD, text::grouped},
+        ui::{self, TABLE_CELL, TABLE_HEAD, message::message, text::grouped},
     },
 };
 
@@ -51,12 +52,17 @@ pub(crate) fn test_stage(known: &Known) -> Stage {
         Some(Report::Skipped { reason }) => (
             State::Skip,
             reason.clone(),
-            html! { p class="text-muted" { (reason) } },
+            message(Level::Error, reason, &[], None),
         ),
         Some(Report::Broken { .. }) | None => (
             State::Skip,
             "not run".to_owned(),
-            html! { p class="text-muted" { "No test ran on it." } },
+            message(
+                Level::Note,
+                "Test: not run, as its inputs and outputs weren't read",
+                &[],
+                None,
+            ),
         ),
     };
     Stage {
@@ -197,13 +203,13 @@ pub(crate) fn timing_stage(known: &Known) -> Stage {
         };
     }
     let Some(timing) = timing else {
-        let why = "Timing is measured once its test has run.";
+        let why = "Timing: not measured, as its test hasn't run";
         return Stage {
             key: "timing",
             name: "Timing",
             state: State::Skip,
             summary: "not measured".to_owned(),
-            body: html! { p class="text-muted" { (why) } },
+            body: message(Level::Note, why, &[], None),
         };
     };
     let latency = timing.latency().map_or_else(

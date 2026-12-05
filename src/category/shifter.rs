@@ -164,7 +164,7 @@ fn ports(interface: &Interface) -> Result<Shifter> {
     let (lines, operands): (Vec<usize>, Vec<usize>) =
         (0..interface.inputs.len()).partition(control);
     let &[a] = operands.as_slice() else {
-        broken!("Expected 1 operand, found {}", operands.len());
+        broken!("Operands: expected 1, found {}", operands.len());
     };
     let worth = |i: usize| -> Option<Value> {
         let words = &interface.inputs[i].words;
@@ -176,22 +176,21 @@ fn ports(interface: &Interface) -> Result<Shifter> {
     let (amount, modes): (Vec<usize>, Vec<usize>) =
         lines.into_iter().partition(|&i| worth(i).is_some());
     if amount.is_empty() {
-        broken!("Missing amount lines, signed 1, 2, 4, and on");
+        broken!(
+            "Shift lines: expected lines signed 1, 2, 4, and on, found none"
+        );
     }
     if modes.len() > 6 {
-        broken!(
-            "Expected at most 6 lines choosing the shift, found {}",
-            modes.len()
-        );
+        broken!("Shift lines: expected at most 6, found {}", modes.len());
     }
     let &[output] = (0..interface.outputs.len()).collect::<Vec<_>>().as_slice()
     else {
-        broken!("Expected 1 output, found {}", interface.outputs.len());
+        broken!("Outputs: expected 1, found {}", interface.outputs.len());
     };
     let width = interface.inputs[a].bits.len();
     let out_bits = output_bits(interface, &interface.outputs[output]);
     if out_bits != width {
-        broken!("Expected output width {width}, found {out_bits}");
+        broken!("Output: expected {width} bits, found {out_bits}");
     }
     Ok(Shifter {
         a,
@@ -282,7 +281,7 @@ fn selections(
         });
     }
     if found.iter().all(|s| s.shift == Shift::Off) {
-        broken!("No setting of the lines shifts A");
+        broken!("Shift lines: expected a setting that shifts A, found none");
     }
     Ok(found)
 }
@@ -415,7 +414,7 @@ pub fn time(blocks: &Blocks, cancel: &AtomicBool) -> Result<Timing> {
         .map(|setting| setting.held)
         .collect();
     if settings.is_empty() {
-        broken!("No shift to time");
+        broken!("Timing: expected a shift to time, found none");
     }
     timing::measure_controlled(
         blocks,

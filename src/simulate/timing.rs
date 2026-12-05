@@ -122,7 +122,9 @@ pub(crate) fn watch(
     while circuit.step() {
         tick += 1;
         if tick > MAX_TICKS.cast_signed() {
-            bail!("Still changing {MAX_TICKS} ticks after {after}");
+            bail!(
+                "Circuit: expected to settle, still changing {MAX_TICKS} ticks after {after}"
+            );
         }
         let now = read(circuit);
         for (ticks, (&old, &new)) in
@@ -686,8 +688,8 @@ pub(crate) fn pressed(
     }
     let mut best = first.with_context(|| {
         format!(
-            "No calculate press within {LATEST_PRESS} ticks gives every \
-             product"
+            "Calculate: expected a press within {LATEST_PRESS} ticks to \
+             give every product, found none"
         )
     })?;
     if best.0 == 0 {
@@ -710,7 +712,7 @@ pub(crate) fn pressed(
     }
     let Some((offset, (runs, carried))) = found else {
         bail!(
-            "No calculate press within {LATEST_PRESS} ticks gives every product"
+            "Calculate: expected a press within {LATEST_PRESS} ticks to give every product, found none"
         )
     };
     Ok(pressed_timing(
@@ -730,7 +732,7 @@ fn press_at(
     offset: i32,
 ) -> Result<Option<(Runs, Carried)>> {
     let Some(calculate) = bench.press else {
-        bail!("Nothing pressed");
+        bail!("Calculate: expected a press, found none");
     };
     let widths = bench.output_widths(interface);
     let mut circuit = Circuit::new(blocks, interface)?;
@@ -1423,7 +1425,9 @@ fn transition(
             break;
         }
         if (tick - start).unsigned_abs() > MAX_TICKS {
-            bail!("Still changing {MAX_TICKS} ticks after its inputs changed");
+            bail!(
+                "Circuit: expected to settle, still changing {MAX_TICKS} ticks after its inputs changed"
+            );
         }
         circuit.tick();
         tick += 1;

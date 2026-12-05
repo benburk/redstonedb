@@ -23,6 +23,7 @@
 pub mod colour;
 mod facts;
 pub mod inspect;
+pub mod message;
 pub mod problem;
 pub mod repeater_outputs;
 

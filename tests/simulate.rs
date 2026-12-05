@@ -740,7 +740,7 @@ fn a_register_cell_written_by_a_button_is_told_its_writes_are_levers() {
     let Report::Broken { reason } = Test::Register.run(&blocks) else {
         panic!("the button's register was simulated");
     };
-    assert!(reason.contains("Expected levers for writes"), "{reason}");
+    assert!(reason.contains("Writes: expected levers"), "{reason}");
 }
 
 /// The same register with barrels of 1 signal strength where its read
@@ -774,7 +774,10 @@ fn a_buffer_shows_what_it_holds_without_a_read() {
         panic!("the buffer passed as a register");
     };
     // Its lines are said: a lever that writes, and none to read.
-    assert!(reason.contains("reads a cell onto the bus"), "{reason}");
+    assert!(
+        reason.contains("Read levers: expected one per cell"),
+        "{reason}"
+    );
     let Report::Ran(run) = Test::Buffer.run(&blocks) else {
         panic!("the buffer was not simulated");
     };
@@ -815,7 +818,7 @@ fn a_register_is_no_buffer() {
     let Report::Broken { reason } = Test::Buffer.run(&blocks) else {
         panic!("the register passed as a buffer");
     };
-    assert!(reason.contains("Expected only write levers"), "{reason}");
+    assert!(reason.contains("Levers: expected only writes"), "{reason}");
 }
 
 /// The register fixture with the levers on `colour` concrete saved on.
@@ -1457,7 +1460,7 @@ fn an_adder_is_no_monostable() {
     else {
         panic!("the adder was not refused as a monostable");
     };
-    assert!(reason.contains("Expected 1 input"), "{reason}");
+    assert!(reason.contains("Inputs: expected 1"), "{reason}");
 }
 
 /// A splits into a fast path and one 3 ticks slower, and a comparator
@@ -1632,7 +1635,7 @@ fn a_one_bit_adder_without_its_lines_is_an_xor_gate() {
     let Report::Broken { reason } = report else {
         panic!("it passed for an adder: {report:?}");
     };
-    assert_eq!(reason, "Missing carry in");
+    assert_eq!(reason, "carry in: expected on a 1-bit slice, found none");
     let guess = app::category::guess(&prepared.blocks).unwrap();
     assert_eq!(
         (guess.category, guess.pattern.as_str(), guess.wrong),
@@ -1920,8 +1923,9 @@ fn a_stack_that_fails_says_why_at_each_step() {
         Some("30720 of 32768 cases wrong with 5 copies: every copy wrong")
     );
     assert!(
-        at(4, 0).is_some_and(|why| why.starts_with("Expected width 5")
-            && why.ends_with("from 5 copies")),
+        at(4, 0)
+            .is_some_and(|why| why.starts_with("Lines: expected 5 bits each")
+                && why.ends_with("from 5 copies")),
         "{tried:?}"
     );
     assert!(tried.iter().all(|t| !t.reason.contains("missing input A")));
