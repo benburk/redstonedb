@@ -123,21 +123,58 @@ pub fn updated(blocks: &Blocks) -> Result<Option<Blocks>> {
     blocks.edited(&changes).map(Some)
 }
 
+/// Fills in missing dust properties in an older file, preserving the
+/// shape of wires whose states are already complete.
+pub fn complete(data: &[u8]) -> Result<Vec<u8>> {
+    match completed(&Blocks::read(data)?)? {
+        Some(blocks) => blocks.encode(),
+        None => Ok(data.to_vec()),
+    }
+}
+
+pub(super) fn completed(blocks: &Blocks) -> Result<Option<Blocks>> {
+    let changes = blocks
+        .matching(|state| {
+            is_dust(state)
+                && (schem::property(state, "power").is_none()
+                    || Direction::SIDES.iter().any(|side| {
+                        schem::property(state, side.name()).is_none()
+                    }))
+        })
+        .map(|(pos, state)| (pos, wire_state(state, shape(blocks, pos))))
+        .collect::<BTreeMap<_, _>>();
+    if changes.is_empty() {
+        return Ok(None);
+    }
+    blocks.edited(&changes).map(Some)
+}
+
 /// `blocks`' dust, each at the shape the game gives it, by position, for
 /// those whose shape changes.
 pub fn reshaped(blocks: &Blocks) -> HashMap<Pos, String> {
     blocks
-        .iter()
-        .filter(|&(_, state)| is_dust(state))
+        .matching(is_dust)
         .filter_map(|(pos, state)| {
             let sides = shape(blocks, pos);
-            let mut now = state.to_owned();
-            for (direction, side) in Direction::SIDES.iter().zip(sides) {
-                now = schem::with_property(&now, direction.name(), side.name());
-            }
-            (now != state).then_some((pos, now))
+            let shaped = schem::property(state, "power").is_some()
+                && Direction::SIDES.iter().zip(sides).all(
+                    |(direction, side)| {
+                        schem::property(state, direction.name())
+                            == Some(side.name())
+                    },
+                );
+            (!shaped).then(|| (pos, wire_state(state, sides)))
         })
         .collect()
+}
+
+fn wire_state(state: &str, sides: [Side; 4]) -> String {
+    let [north, south, west, east] = sides.map(Side::name);
+    let power = schem::property(state, "power").unwrap_or("0");
+    let id = schem::id(state);
+    format!(
+        "{id}[east={east},north={north},power={power},south={south},west={west}]"
+    )
 }
 
 fn is_dust(state: &str) -> bool {
@@ -223,6 +260,31 @@ mod tests {
             ["side"; 4]
         );
         assert_eq!(shaped(&[ground, ([1, 1, 1], DOT)], [1, 1, 1]), ["none"; 4]);
+    }
+
+    #[test]
+    fn missing_dust_directions_are_rebuilt_from_neighbors() -> Result<()> {
+        let pos = [1, 1, 1];
+        let dot = [2, 1, 1];
+        let fixture = include_bytes!("../../tests/fixtures/nand-xnor-1.schem");
+        let blocks = Blocks::read(fixture)?.reboxed(
+            &HashMap::from([
+                (pos, "minecraft:redstone_wire[power=7]".to_owned()),
+                ([1, 1, 0], "minecraft:redstone_wire".to_owned()),
+                (dot, DOT.to_owned()),
+            ]),
+            [0; 3],
+            [3; 3],
+        )?;
+        let expected = "minecraft:redstone_wire[east=side,north=side,power=7,south=none,west=none]";
+        let repaired = complete(&blocks.encode()?)?;
+        let saved = Blocks::read(&repaired)?;
+        assert_eq!(saved.get(pos), expected);
+        assert_eq!(saved.get([1, 1, 0]), LINE);
+        assert_eq!(saved.get(dot), DOT);
+        assert_eq!(repaired, complete(&repaired)?);
+        assert_eq!(updated(&blocks)?.unwrap().get(pos), expected);
+        Ok(())
     }
 
     /// Dust beside a whole block with dust on top climbs it, and beside a

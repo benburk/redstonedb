@@ -205,7 +205,8 @@ pub(in crate::web) async fn export(
         || !crate::ingest::results::carries_roles(&data)
     {
         let (filename, data) = shaped(db, id, s, data, asked, counted).await?;
-        return Ok((filename, crate::schem::lines::without(&data)?));
+        let data = schem::dust::complete(&data)?;
+        return Ok((filename, schem::lines::without(&data)?));
     }
     // The site's own palette, unless the viewer's theme or a custom one is
     // asked for.
@@ -224,7 +225,8 @@ pub(in crate::web) async fn export(
     };
     let (filename, data) = shaped(db, id, s, data, asked, counted).await?;
     let data = palette::colour(&data, &palette)?;
-    Ok((filename, crate::schem::lines::without(&data)?))
+    let data = schem::dust::complete(&data)?;
+    Ok((filename, schem::lines::without(&data)?))
 }
 
 /// Build `id`'s file as the site shows it, on its card and in the 3D viewer
