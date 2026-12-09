@@ -149,9 +149,11 @@ pub fn edit_grown_moving<S: std::hash::BuildHasher>(
 /// `data` as the 3D viewer, schematic-renderer, should be given it: it
 /// turns a wall sign facing east or west the wrong way round, onto the far
 /// side of its own space, a block from what it hangs on, so each such sign
-/// is given facing the other way.
+/// is given facing the other way. Dust needs all its directions to draw.
 pub fn for_viewer(data: &[u8]) -> Result<Vec<u8>> {
     let blocks = Blocks::read(data)?;
+    let completed = schem::dust::completed(&blocks)?;
+    let blocks = completed.as_ref().unwrap_or(&blocks);
     let mut swapped = false;
     let grid: HashMap<Pos, String> = blocks
         .iter()
@@ -172,10 +174,13 @@ pub fn for_viewer(data: &[u8]) -> Result<Vec<u8>> {
             (pos, turned)
         })
         .collect();
-    if !swapped {
-        return Ok(data.to_vec());
+    if swapped {
+        return blocks.reboxed(&grid, [0, 0, 0], blocks.size)?.encode();
     }
-    blocks.reboxed(&grid, [0, 0, 0], blocks.size)?.encode()
+    match completed {
+        Some(blocks) => blocks.encode(),
+        None => Ok(data.to_vec()),
+    }
 }
 
 /// Writes `grid`, in the file's own positions, into a box of `size` whose

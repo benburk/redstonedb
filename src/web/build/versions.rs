@@ -51,6 +51,7 @@ pub async fn download(
     let data = versions::data(&state.db, &id, number)
         .await?
         .ok_or(AppError::NotFound)?;
+    let data = schem::dust::complete(&data)?;
     builds::log_download(
         &state.db,
         &id,
@@ -291,6 +292,7 @@ pub async fn diff_file(
         let data = schem::for_viewer(&data).unwrap_or(data);
         return Ok(web::attachment("diff.schem", data));
     }
+    let data = schem::dust::complete(&data)?;
     if let (Some(user), true) = (&viewer, method == Method::GET) {
         builds::log_download(
             db,
