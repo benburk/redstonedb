@@ -65,7 +65,7 @@ fn checkbox(s: &Build, viewer: &User) -> Markup {
         label class="absolute top-2 left-0 z-10 ml-2 flex size-8 cursor-pointer items-center justify-center rounded-full bg-raised/90 opacity-0 shadow-sm transition-opacity duration-150 ease-calm group-hover:opacity-100 group-focus-within:opacity-100 group-has-checked/selection:opacity-100 [@media(hover:none)]:opacity-100 [@media(any-pointer:coarse)]:opacity-100" {
             input type="checkbox" form="build-selection" name="id" value=(s.id)
                 aria-label={ "Select " (s.name()) } class="size-4 appearance-auto"
-                data-allowed-visibility=(allowed_visibility) data-can-delete[viewer.may_delete(s)];
+                data-visibility=(s.entry.visibility.name()) data-allowed-visibility=(allowed_visibility) data-can-delete[viewer.may_delete(s)];
         }
     }
 }
@@ -76,17 +76,27 @@ fn visibility_dialog() -> Markup {
             class="dialog w-full max-w-form" {
             div class="flex flex-col gap-4" {
                 h2 id="bulk-visibility-title" class=(SECTION_TITLE) { "Change visibility of selected builds" }
-                label class="field" {
-                    span { "Visibility" }
-                    select name="visibility" form="build-selection" class="input" {
-                        option value="" { "Choose visibility" }
-                        @for visibility in Visibility::ALL {
-                            option value=(visibility.name()) { (visibility.label()) }
+                fieldset class="grid gap-2" {
+                    legend class="sr-only" { "Visibility" }
+                    @for visibility in Visibility::ALL {
+                        label class="flex cursor-pointer items-center gap-3 rounded-control border border-line p-3 has-checked:border-brand has-checked:bg-selection has-disabled:cursor-not-allowed has-disabled:opacity-60" {
+                            input type="radio" class="size-4 shrink-0 appearance-auto" name="visibility" form="build-selection" value=(visibility.name());
+                            span {
+                                strong { (visibility.label()) }
+                                span class="block text-nav text-muted" {
+                                    @match visibility {
+                                        Visibility::Public => "Listed for everyone.",
+                                        Visibility::Unlisted => "Anyone with the link can view.",
+                                        Visibility::Private => "Only the uploader and admins can view.",
+                                    }
+                                }
+                            }
                         }
                     }
                 }
                 div class="flex items-center gap-4" {
                     button type="submit" form="build-selection" name="action" value="visibility"
+                        fx-action="/builds/edit" fx-method="post" fx-target="#listing"
                         class="btn btn-primary" { "Save visibility" }
                     (dialog::close("bulk-visibility", "Cancel"))
                 }

@@ -2,7 +2,7 @@
 
 use axum::{
     extract::{RawForm, State},
-    response::Redirect,
+    response::{IntoResponse, Redirect, Response},
 };
 
 use crate::{
@@ -10,8 +10,10 @@ use crate::{
     build::{Change, Visibility},
     store::{activity, builds},
     web::{
-        app_state::AppState, browse::query::HomeQuery, error::AppError,
-        extractors::session::SignedIn,
+        app_state::AppState,
+        browse::query::HomeQuery,
+        error::AppError,
+        extractors::{fixi::Fixi, session::SignedIn},
     },
 };
 
@@ -27,8 +29,9 @@ enum Edit {
 pub(super) async fn edit(
     State(state): State<AppState>,
     SignedIn(by): SignedIn,
+    Fixi(fixi): Fixi,
     RawForm(body): RawForm,
-) -> Result<Redirect, AppError> {
+) -> Result<Response, AppError> {
     let mut ids = Vec::new();
     let mut action = None;
     let mut visibility = None;
@@ -84,9 +87,11 @@ pub(super) async fn edit(
     }) {
         return Err(AppError::Forbidden);
     }
+    let mut changed = 0;
     for s in selected {
         match action {
             Edit::Visibility(to) if s.entry.visibility != to => {
+                changed += 1;
                 builds::set_visibility(&mut *tx, &s.id, to).await?;
                 let change = Change {
                     detail: "visibility".to_owned(),
@@ -102,5 +107,20 @@ pub(super) async fn edit(
         }
     }
     tx.commit().await?;
-    Ok(Redirect::to(&next.href()))
+    if fixi && let Edit::Visibility(to) = action {
+        let response =
+            super::list::listing(&state, next, true, Some(&by)).await?;
+        let message = if changed == 0 {
+            format!("Already {}", to.label())
+        } else {
+            format!(
+                "Set {} to {}.",
+                crate::web::ui::text::count(changed, "build"),
+                to.label()
+            )
+        };
+        return Ok(([("FX-Notice", crate::web::notice(&message))], response)
+            .into_response());
+    }
+    Ok(Redirect::to(&next.href()).into_response())
 }

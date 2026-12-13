@@ -760,6 +760,24 @@ async fn bulk_visibility_edits_follow_the_results_and_keep_an_audit() {
             }]
         );
     }
+
+    let response = site
+        .client
+        .post(format!("{}/builds/edit", site.base))
+        .header(header::COOKIE, &owners)
+        .header("FX-Request", "true")
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .body(format!("id={first}&action=visibility&visibility=public&next=/?category=adder"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()["FX-Notice"], "Set 1 build to Public.");
+    assert_eq!(response.headers()["FX-Replace-Url"], "/?category=adder");
+    let results = response.text().await.unwrap();
+    assert!(results.starts_with(r#"<div id="listing">"#));
+    assert!(results.contains(&first));
+    assert!(!results.contains(&second));
 }
 
 #[tokio::test]

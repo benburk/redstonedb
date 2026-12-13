@@ -245,19 +245,22 @@ const syncBuildSelection = () => {
   clear.disabled = picked.length === 0;
   zip.disabled = picked.length === 0 || tooManyFiles;
   if (edit) {
-    const visibility = form.elements.namedItem("visibility");
-    const save = document.querySelector('#bulk-visibility button[type="submit"]');
+    const dialog = document.getElementById("bulk-visibility");
+    const choices = dialog.querySelectorAll('input[name="visibility"]');
+    const save = dialog.querySelector('button[type="submit"]');
     let hasChoice = false;
-    for (const option of visibility.options) {
-      if (!option.value) continue;
-      option.disabled = picked.some((box) =>
+    for (const option of choices) {
+      const current = picked.length > 0 &&
+        picked.every((box) => box.dataset.visibility === option.value);
+      option.disabled = current || picked.some((box) =>
         !box.dataset.allowedVisibility.split(" ").includes(option.value)
       );
+      if (!dialog.open) option.checked = current;
       hasChoice ||= !option.disabled;
     }
-    if (visibility.selectedOptions[0]?.disabled) visibility.value = "";
     edit.disabled = picked.length === 0 || tooManyEdits || !hasChoice;
-    save.disabled = edit.disabled || !visibility.value;
+    save.disabled = edit.disabled ||
+      ![...choices].some((option) => option.checked && !option.disabled);
   }
   if (remove) {
     remove.disabled = picked.length === 0 || tooManyEdits ||
@@ -284,6 +287,9 @@ document.addEventListener("click", (event) => {
 document.addEventListener("change", (event) => {
   if (event.target.form?.matches("#build-selection")) syncBuildSelection();
 });
+document.addEventListener("close", (event) => {
+  if (event.target.id === "bulk-visibility") syncBuildSelection();
+}, true);
 document.addEventListener("fx:swapped", syncBuildSelection);
 window.addEventListener("pageshow", syncBuildSelection);
 syncBuildSelection();

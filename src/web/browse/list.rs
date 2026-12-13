@@ -185,7 +185,7 @@ fn recent(all: &[Build]) -> Vec<(&Build, usize)> {
 /// The builds a search, category, and tags find, with the menu of
 /// categories. Through fixi, as a search is typed, only the part below the
 /// search, with the search's address.
-async fn listing(
+pub(super) async fn listing(
     state: &AppState,
     query: HomeQuery,
     fixi: bool,
