@@ -16,7 +16,7 @@ use crate::{
             Segment, Tone,
             icons::{self, icon},
             layout::base,
-            page_header, segmented,
+            page_header, segmented_with_target,
             text::{self, long_date},
         },
     },
@@ -81,29 +81,33 @@ pub(crate) fn by_user(search: &Search, filter: Filter, user: &User) -> String {
     activity_href(&search, filter, None)
 }
 
+const PANEL: &str = "#activity";
+
 fn search_form(log: &ActivityLog) -> Markup {
     let s = log.search;
     html! {
-        form method="get" action="/log" class="mb-4 flex flex-wrap items-end gap-3" {
-            input type="hidden" name="show" value=(log.filter.name());
-            label class="field" {
-                span { "Actions by" }
-                input type="search" class="input" name="user" value=(s.user) placeholder="Username";
+        div class="mb-4 flex flex-wrap items-end gap-3" {
+            form method="get" action="/log" class="contents" fx-action="/log" fx-target=(PANEL) {
+                input type="hidden" name="show" value=(log.filter.name());
+                label class="field" {
+                    span { "Actions by" }
+                    input type="search" class="input" name="user" value=(s.user) placeholder="Username";
+                }
+                label class="field" {
+                    span { "Builds uploaded by" }
+                    input type="search" class="input" name="uploader" value=(s.uploader) placeholder="Username";
+                }
+                label class="field" {
+                    span { "From (UTC)" }
+                    input type="date" class="input" name="from" value=(s.from);
+                }
+                label class="field" {
+                    span { "Through (UTC)" }
+                    input type="date" class="input" name="to" value=(s.to);
+                }
+                button type="submit" class="btn btn-primary" { "Filter" }
             }
-            label class="field" {
-                span { "Builds uploaded by" }
-                input type="search" class="input" name="uploader" value=(s.uploader) placeholder="Username";
-            }
-            label class="field" {
-                span { "From (UTC)" }
-                input type="date" class="input" name="from" value=(s.from);
-            }
-            label class="field" {
-                span { "Through (UTC)" }
-                input type="date" class="input" name="to" value=(s.to);
-            }
-            button type="submit" class="btn btn-primary" { "Filter" }
-            a href="/log" class="btn btn-quiet" { "Clear filters" }
+            a href="/log" fx-action="/log" fx-target=(PANEL) class="btn btn-quiet" { "Clear filters" }
         }
         p class="mb-4 text-muted" role="status" {
             (text::count(log.page.total, "matching event"))
@@ -114,6 +118,10 @@ fn search_form(log: &ActivityLog) -> Markup {
 /// The moderation log, with a button for each kind of event it can show
 /// alone.
 pub fn activity(log: &ActivityLog) -> Markup {
+    base(Some(log.viewer), "Moderation log", "/log", &panel(log))
+}
+
+pub fn panel(log: &ActivityLog) -> Markup {
     // The events in runs of one day each.
     let mut days: Vec<(&str, Vec<&Event>)> = Vec::new();
     for event in &log.page.events {
@@ -132,17 +140,14 @@ pub fn activity(log: &ActivityLog) -> Markup {
             count: None,
         })
         .collect();
-    base(
-        Some(log.viewer),
-        "Moderation log",
-        "/log",
-        &html! {
+    html! {
+        div id="activity" {
             (page_header(
                 "Moderation log",
                 "Account sign-ups, build activity, and upload restrictions, newest first. Times are UTC.",
                 log.message,
             ))
-            nav aria-label="Events" class="mb-6" { (segmented(&filters)) }
+            nav aria-label="Events" class="mb-6" { (segmented_with_target(&filters, Some(PANEL))) }
             (search_form(log))
             div class="flex max-w-calm flex-col gap-8" {
                 @for (day, events) in &days {
@@ -157,10 +162,11 @@ pub fn activity(log: &ActivityLog) -> Markup {
                 }
             }
             @if let Some(older) = &log.page.older {
-                a href=(activity_href(log.search, log.filter, Some(older))) class="btn btn-quiet mt-8" { "Older" }
+                @let url = activity_href(log.search, log.filter, Some(older));
+                a href=(url) fx-action=(url) fx-target=(PANEL) class="btn btn-quiet mt-8" { "Older" }
             }
-        },
-    )
+        }
+    }
 }
 
 /// The icon and its colours for an event of `kind`.
@@ -230,7 +236,8 @@ fn row(log: &ActivityLog, event: &Event) -> Markup {
                 }
                 @if let Some(actor) = who
                     && !actor.username.eq_ignore_ascii_case(log.search.user.trim()) {
-                    a class="text-meta" href=(by_user(log.search, log.filter, actor)) {
+                    @let url = by_user(log.search, log.filter, actor);
+                    a class="text-meta" href=(url) fx-action=(url) fx-target=(PANEL) {
                         "Filter by " (actor.username)
                     }
                 }

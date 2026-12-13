@@ -24,7 +24,10 @@ use crate::{
     web::{
         app_state::AppState,
         error::AppError,
-        extractors::session::{Admin, Moderator},
+        extractors::{
+            fixi::Fixi,
+            session::{Admin, Moderator},
+        },
         moderation::view::ActivityLog,
     },
 };
@@ -63,9 +66,10 @@ impl Shown {
 pub async fn show(
     State(state): State<AppState>,
     Moderator(viewer): Moderator,
+    Fixi(fixi): Fixi,
     Query(shown): Query<Shown>,
 ) -> Result<Response, AppError> {
-    render(&state, &viewer, &shown, "").await
+    render(&state, &viewer, &shown, "", fixi).await
 }
 
 /// What a revert sends: the detail to put back, and the log page it was
@@ -102,7 +106,9 @@ pub async fn revert(
             );
             Ok(Redirect::to(&back).into_response())
         }
-        Err(message) => render(&state, &viewer, &form.shown, message).await,
+        Err(message) => {
+            render(&state, &viewer, &form.shown, message, false).await
+        }
     }
 }
 
@@ -120,11 +126,11 @@ pub async fn restore(
             .await?
             .map_or(other, |s| s.title());
         let message = format!("File already on the site as {name}");
-        return render(&state, &viewer, &shown, &message).await;
+        return render(&state, &viewer, &shown, &message, false).await;
     }
     if !builds::undelete(&state.db, &id, viewer.id).await? {
         let message = "Build not deleted";
-        return render(&state, &viewer, &shown, message).await;
+        return render(&state, &viewer, &shown, message, false).await;
     }
     tracing::info!(id, by = viewer.username, "restored a build");
     let back = view::activity_href(
@@ -141,6 +147,7 @@ async fn render(
     viewer: &User,
     shown: &Shown,
     message: &str,
+    fixi: bool,
 ) -> Result<Response, AppError> {
     let db = &state.db;
     let filter = Filter::named(&shown.show);
@@ -195,6 +202,12 @@ async fn render(
         users: &users,
         builds: &builds,
     };
+    if fixi {
+        let url = view::activity_href(search, filter, shown.before());
+        return Ok(
+            ([("FX-Replace-Url", url)], view::panel(&log)).into_response()
+        );
+    }
     Ok(view::activity(&log).into_response())
 }
 

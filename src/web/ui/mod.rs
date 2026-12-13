@@ -117,10 +117,18 @@ pub(crate) struct Segment<'a> {
 /// A segmented control: links side by side in a bar, the chosen one
 /// marked, such as a list's filters.
 pub(crate) fn segmented(segments: &[Segment]) -> Markup {
+    segmented_with_target(segments, None)
+}
+
+/// Give the links a Fixi target when the page can return just that panel.
+pub(crate) fn segmented_with_target(
+    segments: &[Segment],
+    target: Option<&str>,
+) -> Markup {
     html! {
         div class={ (SWITCHES) " w-fit" } {
             @for segment in segments {
-                a href=(segment.href) rel=[nofollow(&segment.href)] class=(SWITCH) aria-current=[segment.chosen.then_some("page")] {
+                a href=(segment.href) fx-action=[target.map(|_| &segment.href)] fx-target=[target] rel=[nofollow(&segment.href)] class=(SWITCH) aria-current=[segment.chosen.then_some("page")] {
                     (segment.label)
                     @if let Some(count) = segment.count {
                         span class="ml-1.5 text-meta text-muted tabular-nums" { (count) }

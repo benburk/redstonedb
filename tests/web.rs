@@ -1434,6 +1434,28 @@ async fn log_filters_distinguish_the_actor_from_the_builds_uploader() {
         .await
         .unwrap();
     assert!(log.contains("/log?user=alex&amp;show=downloads"));
+    assert!(
+        log.contains(
+            r##"fx-action="/log?show=uploads" fx-target="#activity""##
+        )
+    );
+    let response = site
+        .client
+        .get(format!("{}/log?show=downloads&user=alex&from=", site.base))
+        .header(header::COOKIE, &viewer)
+        .header("FX-Request", "true")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(
+        response.headers()["FX-Replace-Url"],
+        "/log?user=alex&show=downloads"
+    );
+    let panel = response.text().await.unwrap();
+    assert!(panel.starts_with(r#"<div id="activity">"#));
+    assert!(panel.contains(r##"fx-action="/log" fx-target="#activity""##));
+    assert!(panel.contains("1 matching event"));
+    assert!(!panel.contains("<html"));
     for bad in ["from=2026-02-29", "from=2026-12-14&to=2026-12-13"] {
         let response = site.get(&format!("/log?{bad}"), Some(&viewer)).await;
         assert_eq!(response.status(), StatusCode::BAD_REQUEST);
