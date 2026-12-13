@@ -24,30 +24,32 @@ pub(super) fn results(listing: &Listing, here: &HomeQuery) -> Markup {
     let edits = listing.shown.iter().any(|s| viewer.may_edit(s));
     let deletes = listing.shown.iter().any(|s| viewer.may_delete(s));
     html! {
-        form id="build-selection" action="/builds/edit" method="post"
-            class="mb-4 flex flex-wrap items-center gap-2" data-edit-max=(MAX_EDITS) {
-            input type="hidden" name="next" value=(here.href());
-            button type="button" class="btn btn-quiet" data-select-all hidden { "Select all shown" }
-            button type="button" class="btn btn-quiet" data-clear-selection hidden { "Clear selection" }
-            button type="submit" formaction="/builds/download" class="btn btn-quiet" data-download-max=(MAX_BUILDS) {
-                "Download ZIP"
+        div {
+            ul class={ (CARDS) " group/selection peer" } {
+                @for s in listing.shown {
+                    (card_with_control(s, &stacked_note(s, listing.noted), listing.viewing, &checkbox(s, viewer)))
+                }
             }
-            @if edits {
-                button type="button" commandfor="bulk-visibility" command="show-modal"
-                    class="btn btn-quiet" data-bulk-edit { "Change visibility" }
+            form id="build-selection" action="/builds/edit" method="post"
+                class="sticky bottom-3 z-20 mx-auto mt-4 hidden w-fit flex-wrap items-center justify-center gap-2 rounded-overlay border border-line bg-raised p-2 shadow-overlay peer-has-checked:flex max-sm:text-nav max-sm:[&>.btn]:px-2" data-edit-max=(MAX_EDITS) {
+                span class="px-2 font-semibold tabular-nums" role="status" data-selection-status {}
+                input type="hidden" name="next" value=(here.href());
+                button type="button" class="btn btn-quiet" data-select-all hidden { "Select all shown" }
+                button type="button" class="btn btn-quiet" data-clear-selection hidden { "Clear selection" }
+                button type="submit" formaction="/builds/download" class="btn btn-quiet" data-download-max=(MAX_BUILDS) {
+                    "Download ZIP"
+                }
+                @if edits {
+                    button type="button" commandfor="bulk-visibility" command="show-modal"
+                        class="btn btn-quiet" data-bulk-edit { "Change visibility" }
+                }
+                @if deletes {
+                    button type="button" commandfor="bulk-delete" command="show-modal"
+                        class="btn btn-quiet text-danger" data-bulk-delete { "Delete selected" }
+                }
             }
-            @if deletes {
-                button type="button" commandfor="bulk-delete" command="show-modal"
-                    class="btn btn-quiet text-danger" data-bulk-delete { "Delete selected" }
-            }
-            span class="text-meta text-muted" role="status" data-selection-status {}
-        }
-        @if edits { (visibility_dialog()) }
-        @if deletes { (delete_dialog()) }
-        ul class=(CARDS) {
-            @for s in listing.shown {
-                (card_with_control(s, &stacked_note(s, listing.noted), listing.viewing, &checkbox(s, viewer)))
-            }
+            @if edits { (visibility_dialog()) }
+            @if deletes { (delete_dialog()) }
         }
     }
 }
@@ -60,7 +62,7 @@ fn checkbox(s: &Build, viewer: &User) -> Markup {
         .collect::<Vec<_>>()
         .join(" ");
     html! {
-        label class="absolute top-2 left-0 z-10 ml-2 flex size-8 cursor-pointer items-center justify-center rounded-full bg-raised/90 shadow-sm" {
+        label class="absolute top-2 left-0 z-10 ml-2 flex size-8 cursor-pointer items-center justify-center rounded-full bg-raised/90 opacity-0 shadow-sm transition-opacity duration-150 ease-calm group-hover:opacity-100 group-focus-within:opacity-100 group-has-checked/selection:opacity-100 [@media(hover:none)]:opacity-100 [@media(any-pointer:coarse)]:opacity-100" {
             input type="checkbox" form="build-selection" name="id" value=(s.id)
                 aria-label={ "Select " (s.name()) } class="size-4 appearance-auto"
                 data-allowed-visibility=(allowed_visibility) data-can-delete[viewer.may_delete(s)];
