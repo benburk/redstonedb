@@ -7,9 +7,11 @@ use crate::{
     account::User,
     build::Build,
     leaderboard::Record,
+    store::activity::{Filter, Search},
     web::{
         href,
         leaderboard::people_view,
+        moderation::view::by_user,
         people::{person::Person, users_view::role_badge},
         ui::{
             PAGE_TITLE, SECTION_TITLE, Segment,
@@ -104,6 +106,9 @@ pub fn person(viewer: Option<&User>, page: &PersonPage) -> Markup {
                             span class="text-meta text-muted" { " · not yet confirmed" }
                         }
                     }
+                }
+                @if let Some(account) = account && viewer.is_some_and(User::can_delete) {
+                    a class="btn btn-quiet shrink-0 self-start" href=(by_user(&Search::default(), Filter::All, account)) { "View activity" }
                 }
                 @if own {
                     a href="/settings" class="btn btn-quiet shrink-0 gap-2 self-start hover:no-underline" {

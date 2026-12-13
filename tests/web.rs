@@ -381,10 +381,16 @@ async fn staff_can_restrict_and_restore_an_accounts_upload_access() {
         StatusCode::OK
     );
 
-    let log =
-        activity::page(&site.db, &admin, Filter::UploadRestrictions, None, 20)
-            .await
-            .unwrap();
+    let log = activity::page(
+        &site.db,
+        &admin,
+        Filter::UploadRestrictions,
+        &activity::Search::default(),
+        None,
+        20,
+    )
+    .await
+    .unwrap();
     assert_eq!(log.events.len(), 2);
     for event in &log.events {
         assert_eq!(event.user, Some(staff.id));
@@ -638,11 +644,15 @@ async fn an_uploader_deletes_their_own_build() {
         .post(format!("{}{restore}", site.base))
         .header(header::COOKIE, &admins)
         .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-        .body("show=deletions")
+        .body("show=deletions&user=steve&uploader=steve&from=2020-01-01")
         .send()
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::SEE_OTHER);
+    assert_eq!(
+        location(&response),
+        "/log?user=steve&uploader=steve&from=2020-01-01&show=deletions"
+    );
     assert!(builds::get(&site.db, &id).await.unwrap().is_some());
     let log = site.get("/log", Some(&admins)).await.text().await.unwrap();
     assert!(log.contains(" restored "), "{log}");
@@ -1358,6 +1368,119 @@ async fn hiding_a_build_removes_its_history_from_other_moderators_logs() {
                 .unwrap();
             assert_eq!(log.contains(&id), allowed, "{visibility:?}");
             assert_eq!(log.contains("Find uploads"), allowed);
+            let filtered = site
+                .get(
+                    "/log?user=builder&uploader=builder&show=uploads",
+                    Some(cookie),
+                )
+                .await
+                .text()
+                .await
+                .unwrap();
+            assert_eq!(filtered.contains(&id), allowed);
+            assert!(filtered.contains(if allowed {
+                "1 matching event"
+            } else {
+                "0 matching events"
+            }));
         }
     }
+}
+
+#[tokio::test]
+async fn log_filters_distinguish_the_actor_from_the_builds_uploader() {
+    let site = Site::start().await;
+    let owner = common::sign_in(&site.db, "1", "steve").await;
+    let actor = common::sign_in(&site.db, "2", "alex").await;
+    User::set_role(&site.db, actor.id, Role::Mod).await.unwrap();
+    let viewer = site.session(&actor).await;
+    let id = site.adder(&owner).await;
+    let profile = site
+        .get("/users/steve", Some(&viewer))
+        .await
+        .text()
+        .await
+        .unwrap();
+    assert!(profile.contains(r#"href="/log?user=steve""#));
+    let profile = site.get("/users/steve", None).await.text().await.unwrap();
+    assert!(!profile.contains("View activity"));
+
+    let path = format!("/schematics/{id}/download");
+    assert_eq!(
+        site.get(&path, Some(&viewer)).await.status(),
+        StatusCode::OK
+    );
+    for (query, count) in [
+        ("user=Alex&uploader=steve", 1),
+        ("user=alex&uploader=steve&show=uploads", 0),
+        ("user=alex&uploader=steve&show=downloads", 1),
+        ("user=steve&show=downloads", 0),
+        ("user=unknown", 0),
+        ("uploader=steve", 2),
+    ] {
+        let log = site
+            .get(&format!("/log?{query}"), Some(&viewer))
+            .await
+            .text()
+            .await
+            .unwrap();
+        assert!(log.contains(&format!("{count} matching event")), "{query}");
+        assert_eq!(log.contains(&id), count > 0, "{query}");
+    }
+    let log = site
+        .get("/log?show=downloads", Some(&viewer))
+        .await
+        .text()
+        .await
+        .unwrap();
+    assert!(log.contains("/log?user=alex&amp;show=downloads"));
+    for bad in ["from=2026-02-29", "from=2026-12-14&to=2026-12-13"] {
+        let response = site.get(&format!("/log?{bad}"), Some(&viewer)).await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    }
+}
+
+#[tokio::test]
+async fn dated_log_pages_keep_the_total_and_every_edit_in_a_batch() {
+    let site = Site::start().await;
+    let owner = common::sign_in(&site.db, "1", "steve").await;
+    let actor = common::sign_in(&site.db, "2", "alex").await;
+    User::set_role(&site.db, actor.id, Role::Mod).await.unwrap();
+    let viewer = site.session(&actor).await;
+    let id = site.adder(&owner).await;
+    let mut tx = site.db.begin().await.unwrap();
+    for n in 0..104 {
+        let at = match n {
+            0 => "2026-12-11T23:59:59Z",
+            1 => "2026-12-12T00:00:00Z",
+            103 => "2026-12-13T00:00:00Z",
+            _ => "2026-12-12T23:59:59Z",
+        };
+        let change = format!(
+            r#"[{{"detail":"description","from":"old","to":"batch-{n:03}"}}]"#
+        );
+        sqlx::query("INSERT INTO edit (build_id, user_id, at, changes) VALUES (?, ?, ?, ?)")
+            .bind(&id).bind(actor.id).bind(at).bind(change).execute(&mut *tx).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+    let query = "/log?user=alex&uploader=steve&from=2026-12-12&to=2026-12-12&show=edits";
+    let first = site.get(query, Some(&viewer)).await.text().await.unwrap();
+    let older = first
+        .split("href=\"")
+        .filter_map(|s| s.split('"').next())
+        .map(|s| s.replace("&amp;", "&"))
+        .find(|s| s.contains("before="))
+        .unwrap();
+    assert!(older.starts_with(query));
+    let last = site.get(&older, Some(&viewer)).await.text().await.unwrap();
+    for page in [&first, &last] {
+        assert!(page.contains("102 matching events"));
+        assert!(!page.contains("batch-000"));
+        assert!(!page.contains("batch-103"));
+    }
+    assert_eq!(first.matches("batch-").count(), 100);
+    assert_eq!(last.matches("batch-").count(), 2);
+    assert!(last.contains("batch-001"));
+    assert!(last.contains("batch-002"));
+    assert!(!last.contains("before="));
 }

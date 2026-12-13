@@ -18,7 +18,7 @@ use crate::{
     account::User,
     build::{Change, Restorable, revertible},
     store::{
-        activity::{self, Filter},
+        activity::{self, Filter, Search},
         builds, versions,
     },
     web::{
@@ -45,6 +45,8 @@ const PAGE: i64 = 100;
 pub struct Shown {
     #[serde(default)]
     show: String,
+    #[serde(flatten)]
+    search: Search,
     /// The newest time to show, as a page's Older link gives it.
     before: Option<String>,
 }
@@ -93,7 +95,11 @@ pub async fn revert(
                 "reverted an edit"
             );
             let filter = Filter::named(&form.shown.show);
-            let back = view::activity_href(filter, form.shown.before());
+            let back = view::activity_href(
+                &form.shown.search,
+                filter,
+                form.shown.before(),
+            );
             Ok(Redirect::to(&back).into_response())
         }
         Err(message) => render(&state, &viewer, &form.shown, message).await,
@@ -121,7 +127,11 @@ pub async fn restore(
         return render(&state, &viewer, &shown, message).await;
     }
     tracing::info!(id, by = viewer.username, "restored a build");
-    let back = view::activity_href(Filter::named(&shown.show), shown.before());
+    let back = view::activity_href(
+        &shown.search,
+        Filter::named(&shown.show),
+        shown.before(),
+    );
     Ok(Redirect::to(&back).into_response())
 }
 
@@ -134,7 +144,22 @@ async fn render(
 ) -> Result<Response, AppError> {
     let db = &state.db;
     let filter = Filter::named(&shown.show);
-    let page = activity::page(db, viewer, filter, shown.before(), PAGE).await?;
+    let search = &shown.search;
+    if [&search.from, &search.to]
+        .into_iter()
+        .any(|d| !d.is_empty() && !crate::ingest::details::is_date(d))
+    {
+        return Err(AppError::BadRequest(
+            "Enter dates as YYYY-MM-DD.".to_owned(),
+        ));
+    }
+    if !search.to.is_empty() && search.from > search.to {
+        return Err(AppError::BadRequest(
+            "The start date must be on or before the end date.".to_owned(),
+        ));
+    }
+    let page = activity::page(db, viewer, filter, search, shown.before(), PAGE)
+        .await?;
     let mut users: HashMap<_, _> = User::all(db)
         .await?
         .into_iter()
@@ -163,6 +188,7 @@ async fn render(
     let log = ActivityLog {
         viewer,
         filter,
+        search,
         before: shown.before(),
         message,
         page: &page,

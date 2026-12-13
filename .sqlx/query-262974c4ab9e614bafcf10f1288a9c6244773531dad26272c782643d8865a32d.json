@@ -1,0 +1,80 @@
+{
+  "db_name": "SQLite",
+  "query": "WITH events AS (\n            SELECT 'signup' AS kind, created_at AS at, id AS user_id,\n                NULL AS build_id, NULL AS version, NULL AS detail,\n                NULL AS restores, NULL AS edit, NULL AS account_id, rowid AS seq\n            FROM user WHERE id <> ?1\n            UNION ALL\n            SELECT iif(version = 1, 'upload', 'version'), added_at, added_by,\n                build_id, version, note, restores, NULL, NULL, rowid\n            FROM build_version\n            UNION ALL\n            SELECT 'edit', at, user_id, build_id, NULL, changes, NULL, id, NULL, rowid\n            FROM edit\n            UNION ALL\n            SELECT 'download', at, user_id, build_id, version, kind, NULL,\n                NULL, NULL, rowid\n            FROM download\n            UNION ALL\n            SELECT iif(restored, 'restore', 'delete'), at, user_id,\n                build_id, NULL, NULL, NULL, NULL, NULL, rowid\n            FROM deletion\n            UNION ALL\n            SELECT iif(reason IS NULL, 'restore_uploads', 'restrict_uploads'),\n                at, actor_id, NULL, NULL, reason, NULL, NULL, account_id, rowid\n            FROM upload_restriction_event\n         ), matches AS (\n         SELECT events.*, count(*) OVER () AS total,\n                at || '/' || kind || '/' || printf('%019d', seq) AS cursor\n         FROM events\n         LEFT JOIN build b ON b.id = events.build_id\n         WHERE (?2 IS NULL OR kind = ?2 OR (?2 = 'upload' AND kind = 'version')\n                OR (?2 = 'delete' AND kind = 'restore')\n                OR (?2 = 'restrict_uploads' AND kind = 'restore_uploads'))\n            AND (?3 OR events.build_id IS NULL OR b.visibility = 'public'\n                 OR b.uploaded_by = ?4)\n            AND (?5 = '' OR user_id = (SELECT id FROM user WHERE username = ?5 COLLATE NOCASE))\n            AND (?6 = '' OR b.uploaded_by = (SELECT id FROM user WHERE username = ?6 COLLATE NOCASE))\n            AND (?7 = '' OR at >= ?7)\n            AND (?8 = '' OR substr(at, 1, 10) <= ?8)\n         )\n         SELECT kind as \"kind!: String\", at as \"at!: String\",\n            user_id as \"user_id?: Uuid\", build_id as \"build_id?: String\",\n            version as \"version?: i64\", detail as \"detail?: String\",\n            restores as \"restores?: i64\", edit as \"edit?: i64\",\n            account_id as \"account_id?: Uuid\", total as \"total!: i64\",\n            cursor as \"cursor!: String\"\n         FROM matches\n         WHERE ?9 IS NULL OR cursor <= ?9\n         ORDER BY cursor DESC\n         LIMIT ?10",
+  "describe": {
+    "columns": [
+      {
+        "name": "kind!: String",
+        "ordinal": 0,
+        "type_info": "Text"
+      },
+      {
+        "name": "at!: String",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "user_id?: Uuid",
+        "ordinal": 2,
+        "type_info": "Blob"
+      },
+      {
+        "name": "build_id?: String",
+        "ordinal": 3,
+        "type_info": "Null"
+      },
+      {
+        "name": "version?: i64",
+        "ordinal": 4,
+        "type_info": "Null"
+      },
+      {
+        "name": "detail?: String",
+        "ordinal": 5,
+        "type_info": "Text"
+      },
+      {
+        "name": "restores?: i64",
+        "ordinal": 6,
+        "type_info": "Null"
+      },
+      {
+        "name": "edit?: i64",
+        "ordinal": 7,
+        "type_info": "Null"
+      },
+      {
+        "name": "account_id?: Uuid",
+        "ordinal": 8,
+        "type_info": "Blob"
+      },
+      {
+        "name": "total!: i64",
+        "ordinal": 9,
+        "type_info": "Integer"
+      },
+      {
+        "name": "cursor!: String",
+        "ordinal": 10,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 10
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "262974c4ab9e614bafcf10f1288a9c6244773531dad26272c782643d8865a32d"
+}

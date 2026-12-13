@@ -9,7 +9,7 @@ use uuid::Uuid;
 use crate::{
     account::User,
     build::{self, Build, Change},
-    store::activity::{Event, Filter, Kind, Page},
+    store::activity::{Event, Filter, Kind, Page, Search},
     web::{
         href,
         ui::{
@@ -26,6 +26,7 @@ use crate::{
 pub struct ActivityLog<'a> {
     pub viewer: &'a User,
     pub filter: Filter,
+    pub search: &'a Search,
     /// The newest time the page shows, when it is an older page.
     pub before: Option<&'a str>,
     /// Why a revert was refused; empty for none.
@@ -37,19 +38,76 @@ pub struct ActivityLog<'a> {
     pub builds: &'a HashMap<String, Build>,
 }
 
-/// The log's address for `filter`, from time `before` if given.
-pub fn activity_href(filter: Filter, before: Option<&str>) -> String {
-    let mut query = Vec::new();
+fn fields(search: &Search) -> [(&'static str, &str); 4] {
+    [
+        ("user", &search.user),
+        ("uploader", &search.uploader),
+        ("from", &search.from),
+        ("to", &search.to),
+    ]
+}
+
+/// Keep the other filters when switching event kind or paging back.
+pub fn activity_href(
+    search: &Search,
+    filter: Filter,
+    before: Option<&str>,
+) -> String {
+    let mut query = form_urlencoded::Serializer::new(String::new());
+    for (name, value) in fields(search) {
+        if !value.is_empty() {
+            query.append_pair(name, value);
+        }
+    }
     if filter != Filter::All {
-        query.push(format!("show={}", filter.name()));
+        query.append_pair("show", filter.name());
     }
     if let Some(before) = before {
-        query.push(format!("before={before}"));
+        query.append_pair("before", before);
     }
+    let query = query.finish();
     if query.is_empty() {
         "/log".to_owned()
     } else {
-        format!("/log?{}", query.join("&"))
+        format!("/log?{query}")
+    }
+}
+
+pub(crate) fn by_user(search: &Search, filter: Filter, user: &User) -> String {
+    let search = Search {
+        user: user.username.clone(),
+        ..search.clone()
+    };
+    activity_href(&search, filter, None)
+}
+
+fn search_form(log: &ActivityLog) -> Markup {
+    let s = log.search;
+    html! {
+        form method="get" action="/log" class="mb-4 flex flex-wrap items-end gap-3" {
+            input type="hidden" name="show" value=(log.filter.name());
+            label class="field" {
+                span { "Actions by" }
+                input type="search" class="input" name="user" value=(s.user) placeholder="Username";
+            }
+            label class="field" {
+                span { "Builds uploaded by" }
+                input type="search" class="input" name="uploader" value=(s.uploader) placeholder="Username";
+            }
+            label class="field" {
+                span { "From (UTC)" }
+                input type="date" class="input" name="from" value=(s.from);
+            }
+            label class="field" {
+                span { "Through (UTC)" }
+                input type="date" class="input" name="to" value=(s.to);
+            }
+            button type="submit" class="btn btn-primary" { "Filter" }
+            a href="/log" class="btn btn-quiet" { "Clear filters" }
+        }
+        p class="mb-4 text-muted" role="status" {
+            (text::count(log.page.total, "matching event"))
+        }
     }
 }
 
@@ -69,7 +127,7 @@ pub fn activity(log: &ActivityLog) -> Markup {
         .into_iter()
         .map(|filter| Segment {
             label: filter.label(),
-            href: activity_href(filter, None),
+            href: activity_href(log.search, filter, None),
             chosen: filter == log.filter,
             count: None,
         })
@@ -85,9 +143,7 @@ pub fn activity(log: &ActivityLog) -> Markup {
                 log.message,
             ))
             nav aria-label="Events" class="mb-6" { (segmented(&filters)) }
-            @if days.is_empty() {
-                p class="text-muted" { "Nothing yet." }
-            }
+            (search_form(log))
             div class="flex max-w-calm flex-col gap-8" {
                 @for (day, events) in &days {
                     section {
@@ -101,7 +157,7 @@ pub fn activity(log: &ActivityLog) -> Markup {
                 }
             }
             @if let Some(older) = &log.page.older {
-                a href=(activity_href(log.filter, Some(older))) class="btn btn-quiet mt-8" { "Older" }
+                a href=(activity_href(log.search, log.filter, Some(older))) class="btn btn-quiet mt-8" { "Older" }
             }
         },
     )
@@ -170,6 +226,12 @@ fn row(log: &ActivityLog, event: &Event) -> Markup {
                         Kind::Restore => { (account(who)) " restored " (build.unwrap_or_default()) }
                         Kind::RestrictUploads => { (account(who)) " restricted uploads for " (account(target)) }
                         Kind::RestoreUploads => { (account(who)) " restored uploads for " (account(target)) }
+                    }
+                }
+                @if let Some(actor) = who
+                    && !actor.username.eq_ignore_ascii_case(log.search.user.trim()) {
+                    a class="text-meta" href=(by_user(log.search, log.filter, actor)) {
+                        "Filter by " (actor.username)
                     }
                 }
                 @if let Some(note) = note(event, version) {
@@ -262,6 +324,11 @@ fn undo_button(
                 input type="hidden" name="detail" value=(detail);
             }
             input type="hidden" name="show" value=(log.filter.name());
+            @for (name, value) in fields(log.search) {
+                @if !value.is_empty() {
+                    input type="hidden" name=(name) value=(value);
+                }
+            }
             @if let Some(before) = log.before {
                 input type="hidden" name="before" value=(before);
             }

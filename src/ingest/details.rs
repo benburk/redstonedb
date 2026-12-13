@@ -441,7 +441,7 @@ pub fn latest_build_date() -> time::Date {
 }
 
 /// Whether `d` is a real day written as `yyyy-mm-dd`, such as `2024-02-29`.
-fn is_date(d: &str) -> bool {
+pub(crate) fn is_date(d: &str) -> bool {
     let shaped = d.len() == 10
         && d.bytes().enumerate().all(|(i, c)| {
             if i == 4 || i == 7 {

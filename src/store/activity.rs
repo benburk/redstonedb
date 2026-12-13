@@ -144,20 +144,74 @@ pub struct Event {
     pub changes: Vec<Change>,
 }
 
-/// A page of the log: its events, newest first, and the time to pass as
-/// `before` for the next, older page, if there is one.
+/// Filters that apply to every kind of event. Both names are account
+/// usernames. The uploader is independent of the person taking the action.
+#[derive(Default, Clone, serde::Deserialize)]
+#[serde(default)]
+pub struct Search {
+    pub user: String,
+    pub uploader: String,
+    pub from: String,
+    pub to: String,
+}
+
 pub struct Page {
     pub events: Vec<Event>,
     pub older: Option<String>,
+    /// All matching events visible to this viewer across every page.
+    pub total: usize,
 }
 
-/// Up to `limit` events `filter` shows, newest first, from those at or
-/// before `before`, or the newest for `None`. A page never splits the
-/// events of one second, unless more than `limit` share it.
+/// A row in the combined log. Only edits carry a JSON change list.
+struct Row {
+    kind: String,
+    at: String,
+    user_id: Option<Uuid>,
+    build_id: Option<String>,
+    version: Option<i64>,
+    detail: Option<String>,
+    restores: Option<i64>,
+    edit: Option<i64>,
+    account_id: Option<Uuid>,
+    total: i64,
+    cursor: String,
+}
+
+impl Row {
+    fn event(self) -> Option<Event> {
+        let kind = Kind::parse(&self.kind)?;
+        let (detail, changes) = if kind == Kind::Edit {
+            let changes = self
+                .detail
+                .as_deref()
+                .and_then(|json| serde_json::from_str(json).ok())
+                .unwrap_or_default();
+            (None, changes)
+        } else {
+            (self.detail, Vec::new())
+        };
+        Some(Event {
+            edit: self.edit,
+            kind,
+            at: self.at,
+            user: self.user_id,
+            account: self.account_id,
+            schematic: self.build_id,
+            version: self.version,
+            detail,
+            restores: self.restores,
+            changes,
+        })
+    }
+}
+
+/// Newest first. A batch can log more than a page in one second, so
+/// the cursor includes the event kind and the row in its source table.
 pub async fn page(
     db: &SqlitePool,
     viewer: &crate::account::User,
     filter: Filter,
+    search: &Search,
     before: Option<&str>,
     limit: i64,
 ) -> Result<Page, sqlx::Error> {
@@ -166,111 +220,95 @@ pub async fn page(
     // Filter before pagination, including edits and downloads made before
     // a build was hidden. Those can give away its link and description.
     let admin = viewer.is_admin();
-    let rows = sqlx::query!(
-        r#"SELECT kind as "kind!: String", at as "at!: String",
-            user_id as "user_id?: Uuid", build_id as "build_id?: String",
-            version as "version?: i64", detail as "detail?: String",
-            restores as "restores?: i64", edit as "edit?: i64",
-            account_id as "account_id?: Uuid"
-         FROM (
+    // Old links used an inclusive UTC timestamp alone.
+    let before = before.map(|at| {
+        if at.contains('/') {
+            at.to_owned()
+        } else {
+            format!("{at}~")
+        }
+    });
+    let user = search.user.trim();
+    let uploader = search.uploader.trim();
+    let rows = sqlx::query_as!(Row,
+        r#"WITH events AS (
             SELECT 'signup' AS kind, created_at AS at, id AS user_id,
                 NULL AS build_id, NULL AS version, NULL AS detail,
-                NULL AS restores, NULL AS edit, NULL AS account_id
+                NULL AS restores, NULL AS edit, NULL AS account_id, rowid AS seq
             FROM user WHERE id <> ?1
             UNION ALL
             SELECT iif(version = 1, 'upload', 'version'), added_at, added_by,
-                build_id, version, note, restores, NULL, NULL
+                build_id, version, note, restores, NULL, NULL, rowid
             FROM build_version
             UNION ALL
-            SELECT 'edit', at, user_id, build_id, NULL, changes, NULL, id, NULL
+            SELECT 'edit', at, user_id, build_id, NULL, changes, NULL, id, NULL, rowid
             FROM edit
             UNION ALL
             SELECT 'download', at, user_id, build_id, version, kind, NULL,
-                NULL, NULL
+                NULL, NULL, rowid
             FROM download
             UNION ALL
             SELECT iif(restored, 'restore', 'delete'), at, user_id,
-                build_id, NULL, NULL, NULL, NULL, NULL
+                build_id, NULL, NULL, NULL, NULL, NULL, rowid
             FROM deletion
             UNION ALL
             SELECT iif(reason IS NULL, 'restore_uploads', 'restrict_uploads'),
-                at, actor_id, NULL, NULL, reason, NULL, NULL, account_id
+                at, actor_id, NULL, NULL, reason, NULL, NULL, account_id, rowid
             FROM upload_restriction_event
-         ) AS events
+         ), matches AS (
+         SELECT events.*, count(*) OVER () AS total,
+                at || '/' || kind || '/' || printf('%019d', seq) AS cursor
+         FROM events
+         LEFT JOIN build b ON b.id = events.build_id
          WHERE (?2 IS NULL OR kind = ?2 OR (?2 = 'upload' AND kind = 'version')
                 OR (?2 = 'delete' AND kind = 'restore')
                 OR (?2 = 'restrict_uploads' AND kind = 'restore_uploads'))
-            AND (?3 IS NULL OR at <= ?3)
-            AND (?5 OR build_id IS NULL OR EXISTS (
-                SELECT 1 FROM build b WHERE b.id = events.build_id
-                AND (b.visibility = 'public' OR b.uploaded_by = ?6)
-            ))
-         ORDER BY at DESC
-         LIMIT ?4"#,
+            AND (?3 OR events.build_id IS NULL OR b.visibility = 'public'
+                 OR b.uploaded_by = ?4)
+            AND (?5 = '' OR user_id = (SELECT id FROM user WHERE username = ?5 COLLATE NOCASE))
+            AND (?6 = '' OR b.uploaded_by = (SELECT id FROM user WHERE username = ?6 COLLATE NOCASE))
+            AND (?7 = '' OR at >= ?7)
+            AND (?8 = '' OR substr(at, 1, 10) <= ?8)
+         )
+         SELECT kind as "kind!: String", at as "at!: String",
+            user_id as "user_id?: Uuid", build_id as "build_id?: String",
+            version as "version?: i64", detail as "detail?: String",
+            restores as "restores?: i64", edit as "edit?: i64",
+            account_id as "account_id?: Uuid", total as "total!: i64",
+            cursor as "cursor!: String"
+         FROM matches
+         WHERE ?9 IS NULL OR cursor <= ?9
+         ORDER BY cursor DESC
+         LIMIT ?10"#,
         REDSTONEDB,
         kind,
-        before,
-        fetch,
         admin,
-        viewer.id
+        viewer.id,
+        user,
+        uploader,
+        search.from,
+        search.to,
+        before,
+        fetch
     )
     .fetch_all(db)
     .await?;
-    let mut events: Vec<Event> = rows
+    let limit = usize::try_from(limit).unwrap_or_default();
+    let total = rows
+        .first()
+        .and_then(|row| usize::try_from(row.total).ok())
+        .unwrap_or_default();
+    let older = rows.get(limit).map(|row| row.cursor.clone());
+    let events = rows
         .into_iter()
-        .filter_map(|row| {
-            let kind = Kind::parse(&row.kind)?;
-            let (detail, changes) = if kind == Kind::Edit {
-                let changes = row
-                    .detail
-                    .as_deref()
-                    .and_then(|json| serde_json::from_str(json).ok())
-                    .unwrap_or_default();
-                (None, changes)
-            } else {
-                (row.detail, Vec::new())
-            };
-            Some(Event {
-                edit: row.edit,
-                kind,
-                at: row.at,
-                user: row.user_id,
-                account: row.account_id,
-                schematic: row.build_id,
-                version: row.version,
-                detail,
-                restores: row.restores,
-                changes,
-            })
-        })
+        .take(limit)
+        .filter_map(Row::event)
         .collect();
-    let older = if i64::try_from(events.len()).unwrap_or(i64::MAX) > limit {
-        // The next page starts at the second of the first event left off,
-        // which this page leaves off whole.
-        let next = events.pop().map(|e| e.at).unwrap_or_default();
-        let whole = events.iter().filter(|e| e.at != next).count();
-        if whole == 0 {
-            // More than a page in one second: the rest of it is skipped.
-            Some(older_than(&next))
-        } else {
-            events.truncate(whole);
-            Some(next)
-        }
-    } else {
-        None
-    };
-    Ok(Page { events, older })
-}
-
-/// The last time that sorts before second `at`, for `at <=` to leave it
-/// out.
-fn older_than(at: &str) -> String {
-    // `Z` sorts after every digit, so a time ending `Y` sorts before the
-    // same second and after every earlier one.
-    match at.strip_suffix('Z') {
-        Some(time) => format!("{time}Y"),
-        None => at.to_owned(),
-    }
+    Ok(Page {
+        events,
+        older,
+        total,
+    })
 }
 
 /// Keeps `user`'s edit of build `id`, which made `changes`; an edit that
@@ -316,14 +354,6 @@ pub async fn edit(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn older_than_sorts_between_seconds() {
-        let at = "2026-11-04T17:03:12Z";
-        let older = older_than(at);
-        assert!(older.as_str() < at);
-        assert!(older.as_str() > "2026-11-04T17:03:11Z");
-    }
 
     #[test]
     fn a_filter_is_found_by_its_name() {
