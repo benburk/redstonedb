@@ -11,9 +11,9 @@ use crate::{
         build::{detail_view::ColoursShown, download::Colours},
         href,
         ui::{
-            CHOICE, SECTION_TITLE, SWITCHES, dialog,
+            CHOICE, MENU_ITEM, SECTION_TITLE, SWITCHES, dialog,
             icons::{self, icon},
-            text,
+            more_actions, text,
         },
     },
 };
@@ -64,35 +64,28 @@ pub(crate) fn actions_menu(
     let merges =
         uploads && viewer.is_some_and(|v| v.can_delete() && v.may_delete(s));
     let deletes = viewer.is_some_and(|v| v.may_delete(s));
-    let item = "flex min-h-9 w-full items-center gap-2.5 rounded-control px-2.5 text-left hover:bg-selection hover:no-underline";
     html! {
         @if edits || merges || deletes {
-            details class="relative" data-menu {
-                summary aria-label="More actions" title="More actions"
-                    class="btn btn-quiet flex size-10 cursor-pointer list-none items-center justify-center p-0 [&::-webkit-details-marker]:hidden" {
-                    (icon(icons::MORE, "size-5"))
+            (more_actions(&html! {
+                @if edits {
+                    a href={ (path) "/edit" } class={ (MENU_ITEM) " text-ink" } { (icon(icons::PENCIL, "size-4 text-muted")) "Edit details" }
                 }
-                div class="absolute top-full right-0 z-20 mt-1 flex w-max min-w-44 flex-col rounded-overlay border border-line bg-raised p-1 shadow-overlay" {
-                    @if edits {
-                        a href={ (path) "/edit" } class={ (item) " text-ink" } { (icon(icons::PENCIL, "size-4 text-muted")) "Edit details" }
-                    }
-                    @if edits && uploads {
-                        a href={ (path) "/versions/new" } class={ (item) " text-ink" } { (icon(icons::UPLOAD, "size-4 text-muted")) "Upload a new version" }
-                    }
-                    @if merges {
-                        button type="button" commandfor="merge" command="show-modal"
-                            class={ (item) " cursor-pointer text-ink" } {
-                            (icon(icons::MERGE, "size-4 text-muted")) "Merge into another build"
-                        }
-                    }
-                    @if deletes {
-                        button type="button" commandfor="delete" command="show-modal"
-                            class={ (item) " cursor-pointer text-danger" } {
-                            (icon(icons::TRASH, "size-4")) "Delete"
-                        }
+                @if edits && uploads {
+                    a href={ (path) "/versions/new" } class={ (MENU_ITEM) " text-ink" } { (icon(icons::UPLOAD, "size-4 text-muted")) "Upload a new version" }
+                }
+                @if merges {
+                    button type="button" commandfor="merge" command="show-modal"
+                        class={ (MENU_ITEM) " cursor-pointer text-ink" } {
+                        (icon(icons::MERGE, "size-4 text-muted")) "Merge into another build"
                     }
                 }
-            }
+                @if deletes {
+                    button type="button" commandfor="delete" command="show-modal"
+                        class={ (MENU_ITEM) " cursor-pointer text-danger" } {
+                        (icon(icons::TRASH, "size-4")) "Delete"
+                    }
+                }
+            }))
             @if merges {
                 (merge_dialog(s))
             }

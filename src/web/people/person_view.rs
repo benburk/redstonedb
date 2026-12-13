@@ -14,11 +14,12 @@ use crate::{
         moderation::view::by_user,
         people::{person::Person, users_view::role_badge},
         ui::{
-            PAGE_TITLE, SECTION_TITLE, Segment,
+            MENU_ITEM, PAGE_TITLE, SECTION_TITLE, Segment,
             cards::{Viewing, cards},
+            dialog,
             icons::{self, icon},
             layout::base,
-            person, segmented, text,
+            more_actions, person, segmented, text,
         },
     },
 };
@@ -107,19 +108,17 @@ pub fn person(viewer: Option<&User>, page: &PersonPage) -> Markup {
                         }
                     }
                 }
-                @if let Some(account) = account && viewer.is_some_and(User::can_delete) {
-                    a class="btn btn-quiet shrink-0 self-start" href=(by_user(&Search::default(), Filter::All, account)) { "View activity" }
-                }
                 @if own {
                     a href="/settings" class="btn btn-quiet shrink-0 gap-2 self-start hover:no-underline" {
                         (icon(icons::SETTINGS, "size-4"))
                         "Settings"
                     }
                 }
-            }
-            @if let Some(account) = account
-                && viewer.is_some_and(|viewer| viewer.may_restrict_uploads(account)) {
-                (upload_access(account))
+                @if let Some(account) = account && let Some(staff) = viewer.filter(|v| v.can_delete()) {
+                    div class="shrink-0 self-start" {
+                        (profile_actions(staff, account))
+                    }
+                }
             }
             @if !records.is_empty() {
                 section aria-labelledby="records-heading" class="mb-10" {
@@ -137,32 +136,52 @@ pub fn person(viewer: Option<&User>, page: &PersonPage) -> Markup {
     )
 }
 
-/// Staff's upload restriction controls for the account on this profile.
-fn upload_access(account: &User) -> Markup {
-    let action = format!("/users/{}/upload-restriction", account.id);
+/// Staff actions on this account. Only show the reason to staff who can
+/// manage the restriction.
+fn profile_actions(staff: &User, account: &User) -> Markup {
+    let manage = staff.may_restrict_uploads(account);
+    let reason = account.upload_restriction.as_deref();
+    let label = if reason.is_some() {
+        "Restore uploads"
+    } else {
+        "Restrict uploads"
+    };
     html! {
-        div class="mb-8 max-w-form" {
-            @if let Some(reason) = &account.upload_restriction {
-                p class="mb-1 font-semibold text-danger" { "Uploads restricted" }
-                p class="mb-3 whitespace-pre-wrap text-muted" { (reason) }
-                form method="post" action=(action) {
-                    button type="submit" name="action" value="restore" class="btn btn-quiet" {
-                        "Restore uploads"
-                    }
+        (more_actions(&html! {
+            a class={ (MENU_ITEM) " text-ink" } href=(by_user(&Search::default(), Filter::All, account)) {
+                (icon(icons::ACTIVITY, "size-4 text-muted")) "View activity"
+            }
+            @if manage {
+                button type="button" commandfor="upload-access" command="show-modal"
+                    class={ (MENU_ITEM) " cursor-pointer text-ink" } {
+                    (icon(if reason.is_some() { icons::UPLOAD } else { icons::LOCK }, "size-4 text-muted"))
+                    (label)
                 }
-            } @else {
-                details class="rounded-overlay border border-line bg-raised p-4 shadow-sm" {
-                    summary class="cursor-pointer font-semibold" { "Restrict uploads" }
-                    form method="post" action=(action) class="mt-2 flex flex-col gap-3" {
+            }
+        }))
+        @if manage {
+            dialog id="upload-access" aria-labelledby="upload-access-title" class="dialog w-full max-w-form" {
+                form method="post" action={ "/users/" (account.id) "/upload-restriction" } class="flex flex-col gap-4" {
+                    h2 id="upload-access-title" class=(SECTION_TITLE) { (label) " for @" (account.username) "?" }
+                    @if let Some(reason) = reason {
+                        div {
+                            p class="font-semibold" { "Reason for restriction" }
+                            p class="whitespace-pre-wrap text-muted" { (reason) }
+                        }
+                    } @else {
+                        p { "This pauses new builds and new versions. Existing builds stay available." }
                         label class="field" {
                             span { "Reason shown to this account" }
                             textarea name="reason" required maxlength="500" rows="3" class="input" {}
                         }
-                        div {
-                            button type="submit" name="action" value="restrict" class="btn btn-danger" {
-                                "Restrict uploads"
-                            }
+                    }
+                    div class="flex flex-wrap items-center gap-3" {
+                        @if reason.is_some() {
+                            button type="submit" name="action" value="restore" class="btn btn-primary" { (label) }
+                        } @else {
+                            button type="submit" name="action" value="restrict" class="btn btn-danger" { (label) }
                         }
+                        (dialog::close("upload-access", "Cancel"))
                     }
                 }
             }

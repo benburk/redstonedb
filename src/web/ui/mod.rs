@@ -18,6 +18,23 @@ use maud::{Markup, html};
 
 use crate::category::{Category, Section};
 
+pub(crate) const MENU_ITEM: &str = "flex min-h-9 w-full items-center gap-2.5 rounded-control px-2.5 text-left hover:bg-selection hover:no-underline";
+
+/// The shared three-dot menu on build and account pages.
+pub(crate) fn more_actions(items: &Markup) -> Markup {
+    html! {
+        details class="relative" data-menu {
+            summary aria-label="More actions" title="More actions"
+                class="btn btn-quiet flex size-10 cursor-pointer list-none items-center justify-center p-0 [&::-webkit-details-marker]:hidden" {
+                (icons::icon(icons::MORE, "size-5"))
+            }
+            div class="absolute top-full right-0 z-20 mt-1 flex w-max min-w-44 flex-col rounded-overlay border border-line bg-raised p-1 shadow-overlay" {
+                (items)
+            }
+        }
+    }
+}
+
 pub(crate) const PAGE_TITLE: &str = "text-page font-bold";
 pub(crate) const SECTION_TITLE: &str = "text-section font-semibold";
 pub(crate) const TABLE_HEAD: &str = "border-b border-line py-2 pr-4 text-left text-meta font-semibold text-muted";
