@@ -81,7 +81,7 @@ pub fn activity(log: &ActivityLog) -> Markup {
         &html! {
             (page_header(
                 "Moderation log",
-                "Accounts made, builds uploaded, details edited, files downloaded, and builds deleted, newest first. Times are UTC.",
+                "Account sign-ups, build activity, and upload restrictions, newest first. Times are UTC.",
                 log.message,
             ))
             nav aria-label="Events" class="mb-6" { (segmented(&filters)) }
@@ -118,6 +118,8 @@ fn mark(kind: Kind) -> (&'static str, &'static str) {
         Kind::Download => (icons::DOWNLOAD, "bg-other text-on-other"),
         Kind::Delete => (icons::TRASH, Tone::Bad.class()),
         Kind::Restore => (icons::UNDO, Tone::Good.class()),
+        Kind::RestrictUploads => (icons::LOCK, Tone::Bad.class()),
+        Kind::RestoreUploads => (icons::UPLOAD, Tone::Good.class()),
     }
 }
 
@@ -126,6 +128,7 @@ fn mark(kind: Kind) -> (&'static str, &'static str) {
 fn row(log: &ActivityLog, event: &Event) -> Markup {
     let (mark_icon, colours) = mark(event.kind);
     let who = event.user.and_then(|id| log.users.get(&id));
+    let target = event.account.and_then(|id| log.users.get(&id));
     let build = event.schematic.as_deref().map(|id| build_link(log, id));
     let version = event.version.unwrap_or(1);
     let time = event.at.get(11..16).unwrap_or_default();
@@ -141,6 +144,10 @@ fn row(log: &ActivityLog, event: &Event) -> Markup {
                         Kind::Upload => {
                             @if who.is_some() {
                                 (account(who)) " uploaded " (build.unwrap_or_default())
+                                @if let Some(user) = who {
+                                    " "
+                                    a class="text-meta" href=(href::search(&format!("uploader:{}", user.username))) { "Find uploads" }
+                                }
                             } @else {
                                 (build.unwrap_or_default()) " was imported"
                             }
@@ -161,6 +168,8 @@ fn row(log: &ActivityLog, event: &Event) -> Markup {
                             (restore_button(log, event))
                         }
                         Kind::Restore => { (account(who)) " restored " (build.unwrap_or_default()) }
+                        Kind::RestrictUploads => { (account(who)) " restricted uploads for " (account(target)) }
+                        Kind::RestoreUploads => { (account(who)) " restored uploads for " (account(target)) }
                     }
                 }
                 @if let Some(note) = note(event, version) {
@@ -187,8 +196,9 @@ fn note(event: &Event, version: i64) -> Option<String> {
         | Kind::Upload
         | Kind::Edit
         | Kind::Delete
-        | Kind::Restore => None,
-        Kind::Version => event.detail.clone(),
+        | Kind::Restore
+        | Kind::RestoreUploads => None,
+        Kind::Version | Kind::RestrictUploads => event.detail.clone(),
         Kind::Download => Some(match event.detail.as_deref() {
             Some("part") => format!("A stacking part, version {version}"),
             Some("version") => format!("Earlier version {version}"),
@@ -243,6 +253,9 @@ fn undo_button(
     label: &str,
     title: &str,
 ) -> Markup {
+    if !log.viewer.is_admin() {
+        return html! {};
+    }
     html! {
         form action=(action) method="post" class="inline" {
             @if let Some(detail) = detail {

@@ -1,11 +1,10 @@
-//! Private builds, listed only for their uploader and admins but open to
-//! anyone with the link, and each account's favourites.
+//! Visibility rules and each account's favourites.
 
 mod common;
 
 use app::{
-    account::{Role, User},
-    build::Details,
+    account::{self, Role, User},
+    build::{Details, Visibility},
     store::builds,
 };
 use sqlx::SqlitePool;
@@ -21,7 +20,7 @@ async fn store(db: &SqlitePool, name: &str, by: &User) -> String {
 }
 
 #[tokio::test]
-async fn a_private_build_is_listed_only_for_its_uploader_and_admins() {
+async fn discovery_and_link_access_follow_visibility() {
     let db = common::database().await;
     let owner = common::sign_in(&db, "1", "steve").await;
     let other = common::sign_in(&db, "2", "alex").await;
@@ -33,30 +32,56 @@ async fn a_private_build_is_listed_only_for_its_uploader_and_admins() {
     let moderator = User::get_by_username(&db, "mod").await.unwrap().unwrap();
 
     let id = store(&db, "alpha-rca", &owner).await;
-    let s = builds::get(&db, &id).await.unwrap().unwrap();
-    assert!(s.entry.public, "a build is public unless made private");
-    assert!(app::account::lists(None, &s));
-
-    builds::set_public(&db, &id, false).await.unwrap();
-    let listed = |viewer: Option<&User>| {
-        let db = db.clone();
-        let id = id.clone();
-        let viewer = viewer.cloned();
-        async move {
-            let all = builds::visible(&db, viewer.as_ref()).await.unwrap();
-            all.iter().any(|s| s.id == id)
+    let initial = builds::get(&db, &id).await.unwrap().unwrap();
+    assert_eq!(initial.entry.visibility, Visibility::Public);
+    for visibility in Visibility::ALL {
+        builds::set_visibility(&db, &id, visibility).await.unwrap();
+        let s = builds::get(&db, &id).await.unwrap().unwrap();
+        let public = builds::public(&db).await.unwrap();
+        assert_eq!(s.entry.visibility, visibility);
+        assert_eq!(
+            public.iter().any(|s| s.id == id),
+            visibility == Visibility::Public
+        );
+        for viewer in [None, Some(&other), Some(&moderator)] {
+            assert_eq!(
+                account::can_view(viewer, &s),
+                visibility != Visibility::Private
+            );
         }
-    };
-    assert!(!listed(None).await);
-    assert!(!listed(Some(&other)).await);
-    assert!(!listed(Some(&moderator)).await);
-    assert!(listed(Some(&owner)).await);
-    assert!(listed(Some(&admin)).await);
-    // Its link still opens it, for anyone.
-    assert!(builds::get(&db, &id).await.unwrap().is_some());
+        for manager in [&owner, &admin] {
+            assert!(account::can_view(Some(manager), &s));
+            assert!(manager.may_edit(&s));
+            assert!(manager.may_restore(&s));
+            assert!(manager.may_delete(&s));
+        }
+        assert_eq!(moderator.may_edit(&s), visibility == Visibility::Public);
+        assert_eq!(moderator.may_restore(&s), visibility == Visibility::Public);
+        assert_eq!(moderator.may_delete(&s), visibility == Visibility::Public);
+    }
+}
 
-    builds::set_public(&db, &id, true).await.unwrap();
-    assert!(listed(None).await);
+#[tokio::test]
+async fn a_build_can_be_private_from_its_first_insert() {
+    let db = common::database().await;
+    let owner = common::sign_in(&db, "1", "steve").await;
+    let given = Details {
+        category: "adder".to_owned(),
+        visibility: Some(Visibility::Private),
+        ..Details::default()
+    };
+    let id = common::store(&db, "alpha-rca", given, Some(&owner)).await;
+    assert!(
+        builds::get_viewable(&db, &id, None)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let build = builds::get_viewable(&db, &id, Some(&owner))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(build.entry.visibility, Visibility::Private);
 }
 
 #[tokio::test]
@@ -95,5 +120,44 @@ async fn favourites_are_each_accounts_own() {
     assert_eq!(
         builds::favorites(&db, alex.id).await.unwrap(),
         std::slice::from_ref(&id)
+    );
+}
+
+/// Run the upgrade against the previous schema, with real rows for both
+/// values of the old Public checkbox. Existing links must keep working.
+#[tokio::test]
+async fn old_hidden_builds_become_unlisted_and_keep_their_ids() {
+    let db = sqlx::sqlite::SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect("sqlite::memory:")
+        .await
+        .unwrap();
+    let mut migrations = sqlx::migrate!();
+    let upgrade = 20_261_213_121_000;
+    migrations
+        .migrations
+        .to_mut()
+        .retain(|m| m.version < upgrade);
+    migrations.run(&db).await.unwrap();
+    sqlx::query(
+        "INSERT INTO build (id, category, orientation, size_x, size_y, size_z, public)
+         VALUES ('shared', 'adder', 'horz', 1, 1, 1, 0),
+                ('listed', 'adder', 'horz', 1, 1, 1, 1)",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    sqlx::migrate!().run(&db).await.unwrap();
+    let rows: Vec<(String, String)> =
+        sqlx::query_as("SELECT id, visibility FROM build ORDER BY id")
+            .fetch_all(&db)
+            .await
+            .unwrap();
+    assert_eq!(
+        rows,
+        [
+            ("listed".to_owned(), "public".to_owned()),
+            ("shared".to_owned(), "unlisted".to_owned()),
+        ]
     );
 }

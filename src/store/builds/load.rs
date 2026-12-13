@@ -4,11 +4,13 @@
 
 use std::collections::HashMap;
 
-use sqlx::{SqliteExecutor, SqlitePool};
+use sqlx::{SqliteConnection, SqliteExecutor, SqlitePool};
 
 use crate::{
+    account::{self, User},
     build::{
-        Build, Credits, Entry, File, Operands, Reason, Specs, Status, Widened,
+        Build, Credits, Entry, File, Operands, Reason, Specs, Status,
+        Visibility, Widened,
         tag::{self, Tag},
     },
     category::{self, Flag, Logic},
@@ -19,33 +21,67 @@ use crate::{
 /// Every schematic but deleted ones, ordered by category, width, then
 /// insertion.
 pub async fn all(db: &SqlitePool) -> Result<Vec<Build>, sqlx::Error> {
-    load(db, None, false).await
+    load(&mut *db.acquire().await?, None, false).await
 }
 
-/// Every schematic listed for `viewer`, ordered as [`all`] orders them: a
-/// private one is left out but for its uploader and admins.
-pub async fn visible(
-    db: &SqlitePool,
-    viewer: Option<&crate::account::User>,
-) -> Result<Vec<Build>, sqlx::Error> {
+/// Builds in public discovery, ordered as [`all`] orders them.
+pub async fn public(db: &SqlitePool) -> Result<Vec<Build>, sqlx::Error> {
     let mut all = all(db).await?;
-    all.retain(|s| crate::account::lists(viewer, s));
+    all.retain(|s| s.entry.visibility == Visibility::Public);
     Ok(all)
 }
 
-/// The schematic `id`, if there is one and it is not deleted. Anyone with
-/// its link may see it, private or not.
+/// A user's private and unlisted uploads, in listing order.
+pub async fn hidden_uploads(
+    db: &SqlitePool,
+    user: &User,
+) -> Result<Vec<Build>, sqlx::Error> {
+    let ids = sqlx::query_scalar!(
+        "SELECT id FROM build WHERE uploaded_by = ? AND visibility != 'public'
+            AND deleted_at IS NULL",
+        user.id,
+    )
+    .fetch_all(db)
+    .await?;
+    let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+    load(&mut *db.acquire().await?, Some(ids_json(&ids)), false).await
+}
+
+/// The build `id` for internal use, if there is one and it is not deleted.
 pub async fn get(
     db: &SqlitePool,
     id: &str,
 ) -> Result<Option<Build>, sqlx::Error> {
+    get_in(&mut *db.acquire().await?, id).await
+}
+
+pub(crate) async fn get_in(
+    db: &mut SqliteConnection,
+    id: &str,
+) -> Result<Option<Build>, sqlx::Error> {
     Ok(load(db, Some(ids_json(&[id])), false).await?.pop())
+}
+
+/// The build `id` when `viewer` can open it from a link.
+pub async fn get_viewable(
+    db: &SqlitePool,
+    id: &str,
+    viewer: Option<&User>,
+) -> Result<Option<Build>, sqlx::Error> {
+    Ok(get(db, id).await?.filter(|s| account::can_view(viewer, s)))
 }
 
 /// The schematics `ids` name, in that order, leaving out any id that names
 /// none, or a deleted one.
 pub async fn get_many(
     db: &SqlitePool,
+    ids: &[&str],
+) -> Result<Vec<Build>, sqlx::Error> {
+    get_many_in(&mut *db.acquire().await?, ids).await
+}
+
+pub(crate) async fn get_many_in(
+    db: &mut SqliteConnection,
     ids: &[&str],
 ) -> Result<Vec<Build>, sqlx::Error> {
     get_ids(db, ids, false).await
@@ -57,11 +93,11 @@ pub async fn get_many_with_deleted(
     db: &SqlitePool,
     ids: &[&str],
 ) -> Result<Vec<Build>, sqlx::Error> {
-    get_ids(db, ids, true).await
+    get_ids(&mut *db.acquire().await?, ids, true).await
 }
 
 async fn get_ids(
-    db: &SqlitePool,
+    db: &mut SqliteConnection,
     ids: &[&str],
     deleted: bool,
 ) -> Result<Vec<Build>, sqlx::Error> {
@@ -85,7 +121,7 @@ fn ids_json(ids: &[&str]) -> String {
 /// Deleted ones are left out unless `deleted`.
 #[allow(clippy::too_many_lines, reason = "a field for each column it reads")]
 async fn load(
-    db: &SqlitePool,
+    db: &mut SqliteConnection,
     only: Option<String>,
     deleted: bool,
 ) -> Result<Vec<Build>, sqlx::Error> {
@@ -96,7 +132,7 @@ async fn load(
             torches, works_from, works_from_by, size_x, size_y, size_z,
             built_on, imported_by, file.sha256 as "sha256!", added_at,
             edited_at, downloads, keeps_paste as "keeps_paste: bool",
-            public as "public: bool", unverified,
+            visibility as "visibility: Visibility", unverified,
             unverified_wrong as "unverified_wrong: bool",
             build.logic as "own_logic: Logic",
             conventional as "conventional: bool", description,
@@ -120,7 +156,7 @@ async fn load(
         only,
         deleted
     )
-    .fetch_all(db)
+    .fetch_all(&mut *db)
     .await?;
     let mut tags = tags_by_schematic(db, only.as_deref()).await?;
     let mut flags = flags_by_schematic(db, only.as_deref()).await?;
@@ -193,7 +229,7 @@ async fn load(
                     edited_at: row.edited_at,
                     downloads: row.downloads,
                     favorites: row.favorites,
-                    public: row.public,
+                    visibility: row.visibility,
                     deleted: row.deleted,
                 },
                 built_on: row.built_on,
@@ -213,7 +249,7 @@ async fn load(
 /// lie split, see `Kept::interleaved`, or whose buses are unaligned, see
 /// `Kept::unaligned`: how its operands lie, and whether it is unaligned.
 async fn layouts_by_schematic(
-    db: &SqlitePool,
+    db: &mut SqliteConnection,
     only: Option<&str>,
 ) -> Result<HashMap<String, (Operands, bool)>, sqlx::Error> {
     let rows: Vec<(String, String)> = sqlx::query_as(
@@ -271,7 +307,7 @@ fn layout(kept: &Kept) -> (Operands, bool) {
 /// The stored tags of the builds `only` names, as `load` takes it, by id,
 /// by kind then name.
 async fn tags_by_schematic(
-    db: &SqlitePool,
+    db: &mut SqliteConnection,
     only: Option<&str>,
 ) -> Result<HashMap<String, Vec<Tag>>, sqlx::Error> {
     let mut tags: HashMap<String, Vec<Tag>> = HashMap::new();
@@ -299,7 +335,7 @@ async fn tags_by_schematic(
 /// The flags of the builds `only` names, by id, in their category's order;
 /// a name no flag of its category has is none.
 async fn flags_by_schematic(
-    db: &SqlitePool,
+    db: &mut SqliteConnection,
     only: Option<&str>,
 ) -> Result<HashMap<String, Vec<Flag>>, sqlx::Error> {
     let mut names: HashMap<String, (String, Vec<String>)> = HashMap::new();
@@ -333,7 +369,7 @@ async fn flags_by_schematic(
 /// The stacking directions of the builds `only` names, by id, the most
 /// westward first.
 async fn stacking_by_schematic(
-    db: &SqlitePool,
+    db: &mut SqliteConnection,
     only: Option<&str>,
 ) -> Result<HashMap<String, Vec<StackDirection>>, sqlx::Error> {
     let mut stacking: HashMap<String, Vec<StackDirection>> = HashMap::new();
@@ -367,7 +403,7 @@ async fn stacking_by_schematic(
 /// The wider builds the copies of the builds `only` names make, by id,
 /// narrowest first.
 async fn widened_by_schematic(
-    db: &SqlitePool,
+    db: &mut SqliteConnection,
     only: Option<&str>,
 ) -> Result<HashMap<String, Vec<Widened>>, sqlx::Error> {
     let mut widened: HashMap<String, Vec<Widened>> = HashMap::new();
@@ -397,7 +433,7 @@ async fn widened_by_schematic(
 /// The authors and contributors of the builds `only` names, by id, each
 /// in the order given.
 async fn credits_by_schematic(
-    db: &SqlitePool,
+    db: &mut SqliteConnection,
     only: Option<&str>,
 ) -> Result<HashMap<String, (Vec<String>, Vec<String>)>, sqlx::Error> {
     let mut credits: HashMap<String, (Vec<String>, Vec<String>)> =
@@ -439,13 +475,18 @@ impl Credit {
     }
 }
 
-/// Everyone credited on a stored build, by name.
+/// Everyone credited on a public build, by name.
 pub async fn all_people<'e, E: SqliteExecutor<'e>>(
     db: E,
 ) -> Result<Vec<String>, sqlx::Error> {
-    sqlx::query_scalar!("SELECT DISTINCT name FROM credit ORDER BY name")
-        .fetch_all(db)
-        .await
+    sqlx::query_scalar!(
+        "SELECT DISTINCT credit.name FROM credit
+         JOIN build ON build.id = credit.build_id
+         WHERE build.visibility = 'public' AND build.deleted_at IS NULL
+         ORDER BY credit.name"
+    )
+    .fetch_all(db)
+    .await
 }
 
 /// Ids starting with `prefix`; at most two, enough to detect ambiguity.

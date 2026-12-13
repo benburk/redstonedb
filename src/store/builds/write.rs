@@ -3,25 +3,30 @@
 //! whether it is public, its downloads, and deleting it; and the builds
 //! people favourite.
 
-use sqlx::{SqliteExecutor, SqlitePool};
+use sqlx::{SqliteConnection, SqliteExecutor, SqlitePool};
 
 use super::load::Credit;
 use crate::{
-    build::{Prepared, Ready, Restorable, Specs, Widened},
+    build::{Prepared, Ready, Restorable, Specs, Visibility, Widened},
     category::Logic,
     stack::StackDirection,
     store::{tags, versions},
 };
 
-/// Makes build `id` public or private.
-pub async fn set_public<'e, E: SqliteExecutor<'e>>(
+/// Changes who can find and open build `id`.
+pub async fn set_visibility<'e, E: SqliteExecutor<'e>>(
     db: E,
     id: &str,
-    public: bool,
+    visibility: Visibility,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query!("UPDATE build SET public = ? WHERE id = ?", public, id)
-        .execute(db)
-        .await?;
+    let visibility = visibility.name();
+    sqlx::query!(
+        "UPDATE build SET visibility = ? WHERE id = ?",
+        visibility,
+        id
+    )
+    .execute(db)
+    .await?;
     Ok(())
 }
 
@@ -120,6 +125,7 @@ pub async fn insert(
 ) -> Result<String, sqlx::Error> {
     let (details, file) = (&new.ready.details, new.file);
     let unverified = details.unverified.as_deref();
+    let visibility = details.visibility.unwrap_or_default().name();
     let wrong = details.unverified.as_ref().is_some_and(|r| r.wrong);
     let (size, facts) = (&file.size, &file.facts);
     let (x, y, z) = (size.x, size.y, size.z);
@@ -130,9 +136,9 @@ pub async fn insert(
             imported_by, conventional, design, description, logic,
             throughput, at_least, pulse, inputs, outputs, torches,
             works_from, works_from_by, keeps_paste, uploaded_by, unverified,
-            unverified_wrong)
+            unverified_wrong, visibility)
          VALUES (coalesce(?, lower(hex(randomblob(16)))), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-            ?, ?, ?, ?, ?, ?, ?)
+            ?, ?, ?, ?, ?, ?, ?, ?)
          RETURNING id as "id!""#,
         new.id,
         details.category,
@@ -163,6 +169,7 @@ pub async fn insert(
         new.uploaded_by,
         unverified,
         wrong,
+        visibility,
     )
     .fetch_one(&mut *tx)
     .await?;
@@ -183,15 +190,25 @@ pub async fn set_details(
     id: &str,
     ready: &Ready,
 ) -> Result<(), sqlx::Error> {
+    let mut tx = db.begin().await?;
+    set_details_in(&mut tx, id, ready).await?;
+    tx.commit().await
+}
+
+pub(crate) async fn set_details_in(
+    tx: &mut SqliteConnection,
+    id: &str,
+    ready: &Ready,
+) -> Result<(), sqlx::Error> {
     let details = &ready.details;
     let unverified = details.unverified.as_deref();
+    let visibility = details.visibility.map(Visibility::name);
     let wrong = details.unverified.as_ref().is_some_and(|r| r.wrong);
-    let mut tx = db.begin().await?;
     if ready.evaluated {
         sqlx::query!(
             "UPDATE build SET category = ?, name = ?, built_on = ?,
                 description = ?, at_least = ?, unverified = NULL,
-                unverified_wrong = 0,
+                unverified_wrong = 0, visibility = coalesce(?, visibility),
                 edited_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
              WHERE id = ?",
             details.category,
@@ -199,19 +216,19 @@ pub async fn set_details(
             details.built_on,
             details.description,
             details.specs.at_least,
+            visibility,
             id,
         )
         .execute(&mut *tx)
         .await?;
-        set_people(&mut tx, id, ready).await?;
-        return tx.commit().await;
+        return set_people(tx, id, ready).await;
     }
     sqlx::query!(
         "UPDATE build SET category = ?, name = ?, width = ?, orientation = ?,
             encoding = ?, latency = ?, synchronized = ?, design = ?,
             built_on = ?, description = ?, logic = ?, throughput = ?,
             at_least = ?, pulse = ?, inputs = ?, outputs = ?,
-            unverified = ?, unverified_wrong = ?,
+            unverified = ?, unverified_wrong = ?, visibility = coalesce(?, visibility),
             edited_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
          WHERE id = ?",
         details.category,
@@ -232,12 +249,12 @@ pub async fn set_details(
         details.specs.outputs,
         unverified,
         wrong,
+        visibility,
         id,
     )
     .execute(&mut *tx)
     .await?;
-    set_lists(&mut tx, id, ready).await?;
-    tx.commit().await
+    set_lists(tx, id, ready).await
 }
 
 /// Replaces build `id`'s credits, tags, and flags with `ready`'s, and its
@@ -559,7 +576,10 @@ pub async fn delete(
     id: &str,
     by: uuid::Uuid,
 ) -> Result<bool, sqlx::Error> {
-    hide(db, id, by, true).await
+    let mut tx = db.begin().await?;
+    let changed = hide(&mut tx, id, by, true).await?;
+    tx.commit().await?;
+    Ok(changed)
 }
 
 /// Restores deleted build `id` for `by`, logging that. False when it was
@@ -569,18 +589,20 @@ pub async fn undelete(
     id: &str,
     by: uuid::Uuid,
 ) -> Result<bool, sqlx::Error> {
-    hide(db, id, by, false).await
+    let mut tx = db.begin().await?;
+    let changed = hide(&mut tx, id, by, false).await?;
+    tx.commit().await?;
+    Ok(changed)
 }
 
 /// Deletes build `id`, or restores it when `hidden` is false, logging it
 /// for `by` when that changed anything.
-async fn hide(
-    db: &SqlitePool,
+pub(crate) async fn hide(
+    db: &mut SqliteConnection,
     id: &str,
     by: uuid::Uuid,
     hidden: bool,
 ) -> Result<bool, sqlx::Error> {
-    let mut tx = db.begin().await?;
     let changed = sqlx::query!(
         "UPDATE build
          SET deleted_at = iif(?2, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), NULL)
@@ -588,7 +610,7 @@ async fn hide(
         id,
         hidden
     )
-    .execute(&mut *tx)
+    .execute(&mut *db)
     .await?
     .rows_affected()
         > 0;
@@ -601,10 +623,9 @@ async fn hide(
             by,
             restored
         )
-        .execute(&mut *tx)
+        .execute(db)
         .await?;
     }
-    tx.commit().await?;
     Ok(changed)
 }
 

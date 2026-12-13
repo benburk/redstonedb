@@ -118,12 +118,14 @@ pub async fn similar(
     .collect())
 }
 
-/// Every build's current file, with its id.
+/// Every public build's current file, with its id.
 pub async fn current_files(
     db: &SqlitePool,
 ) -> Result<Vec<(String, Vec<u8>)>, sqlx::Error> {
     Ok(sqlx::query!(
-        r#"SELECT build_id as "id!", data as "data!" FROM current_file"#
+        r#"SELECT file.build_id as "id!", file.data as "data!"
+         FROM current_file AS file JOIN build ON build.id = file.build_id
+         WHERE build.visibility = 'public' AND build.deleted_at IS NULL"#
     )
     .fetch_all(db)
     .await?
@@ -132,7 +134,7 @@ pub async fn current_files(
     .collect())
 }
 
-/// The current file of every build but deleted ones whose size is within
+/// The current file of each public build whose size is within
 /// half again of `volume` blocks, with its id.
 pub async fn files_sized(
     db: &SqlitePool,
@@ -144,7 +146,7 @@ pub async fn files_sized(
          JOIN current_file AS file ON file.build_id = build.id
          WHERE size_x * size_y * size_z * 3 >= ? * 2
             AND size_x * size_y * size_z * 2 <= ? * 3
-            AND deleted_at IS NULL"#,
+            AND visibility = 'public' AND deleted_at IS NULL"#,
         volume,
         volume
     )

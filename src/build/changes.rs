@@ -61,10 +61,7 @@ fn details(s: &Build) -> Vec<(&'static str, Option<String>)> {
             "stacking",
             list(s.stacking.iter().map(StackDirection::describe).collect()),
         ),
-        (
-            "visibility",
-            Some(if s.entry.public { "public" } else { "private" }.to_owned()),
-        ),
+        ("visibility", Some(s.entry.visibility.name().to_owned())),
     ]
 }
 

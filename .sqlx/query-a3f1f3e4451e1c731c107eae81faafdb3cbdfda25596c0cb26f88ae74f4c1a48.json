@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT DISTINCT credit.name FROM credit\n         JOIN build ON build.id = credit.build_id\n         WHERE build.visibility = 'public' AND build.deleted_at IS NULL\n         ORDER BY credit.name",
+  "describe": {
+    "columns": [
+      {
+        "name": "name",
+        "ordinal": 0,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "a3f1f3e4451e1c731c107eae81faafdb3cbdfda25596c0cb26f88ae74f4c1a48"
+}

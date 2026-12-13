@@ -13,7 +13,9 @@
 //! `contributor:alex_you`, or `importer:lookaside`, a release it works in is
 //! `version:1.12` or `version:beta_1.3`, and the throughput is `throughput:3`,
 //! or `3t` for a serial build, whose throughput leads its name as its width
-//! would. A term that is no fact of any schematic, nor in the singular, as
+//! would. `uploader:alex` matches just that account, and
+//! `description:"carry lookahead"` looks only in descriptions.
+//! A term that is no fact of any schematic, nor in the singular, as
 //! `adders` is `adder`, matches when it appears in a schematic's title,
 //! description, or credited names instead, so `add` finds adders, `owen` finds
 //! Owenage_'s builds, and `sync` does not find `unsync`. Six or more hex
@@ -31,7 +33,7 @@ use crate::{
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Term {
-    /// Lowercase, with spaces for underscores.
+    /// Lowercase, with spaces for underscores except in literal fields.
     pub text: String,
     pub negated: bool,
 }
@@ -65,7 +67,11 @@ pub fn parse(query: &str) -> Vec<Term> {
             _ => (negate_next, word.as_str()),
         };
         negate_next = false;
-        let text = text.to_lowercase().replace('_', " ");
+        // Keep underscores in exact account names and literal descriptions.
+        let mut text = text.to_lowercase();
+        if !text.starts_with("uploader:") && !text.starts_with("description:") {
+            text = text.replace('_', " ");
+        }
         let text = text.trim().to_owned();
         if !text.is_empty() {
             terms.push(Term { text, negated });
@@ -140,12 +146,27 @@ pub fn matching(terms: &[Term], schematics: Vec<Build>) -> Vec<Build> {
             let facts = facts(s);
             let text = text(s);
             terms.iter().all(|(term, fact)| {
-                let found = match fact {
-                    Some(fact) => facts.contains(fact),
-                    None => {
-                        forms(&term.text).any(|form| text.contains(&form))
-                            || in_id(&term.text, s)
+                // Never broaden a field search to a singular or a match
+                // elsewhere, even when the requested account has no builds.
+                let found = match term.text.split_once(':') {
+                    Some(("uploader", name)) => s
+                        .entry
+                        .uploader
+                        .as_deref()
+                        .is_some_and(|user| user.eq_ignore_ascii_case(name)),
+                    Some(("description", phrase)) => {
+                        !phrase.is_empty()
+                            && s.description.as_deref().is_some_and(|d| {
+                                d.to_lowercase().contains(phrase)
+                            })
                     }
+                    _ => match fact {
+                        Some(fact) => facts.contains(fact),
+                        None => {
+                            forms(&term.text).any(|form| text.contains(&form))
+                                || in_id(&term.text, s)
+                        }
+                    },
                 };
                 found != term.negated
             })
@@ -429,7 +450,7 @@ pub(crate) mod tests {
                 ..File::default()
             },
             entry: Entry {
-                public: true,
+                visibility: crate::build::Visibility::Public,
                 ..Entry::default()
             },
             stacking: Vec::new(),
@@ -688,6 +709,25 @@ pub(crate) mod tests {
         // As authors were called before.
         let found = matching(&parse("builder:Alex_you"), vec![built, helped]);
         assert_eq!(found.len(), 1);
+    }
+
+    #[test]
+    fn uploader_and_description_narrow_a_batch_without_matching_credits() {
+        let mut s = schematic("adder", Orientation::Horizontal, &[]);
+        s.entry.uploader = Some("Alex_s".to_owned());
+        s.credits.authors = vec!["redmake".to_owned()];
+        s.description =
+            Some("Synthesized by Redmake. uploader:other".to_owned());
+        assert!(find(
+            r#"uploader:alex_s description:"synthesized by redmake""#,
+            &s
+        ));
+        assert!(!find("uploader:alex_ss", &s));
+        assert!(!find("uploader:other", &s));
+        assert!(!find("uploader:redmake", &s));
+        assert!(!find("description:adder", &s));
+        assert!(!find("description:", &s));
+        assert!(find("uploader:alex_s -description:manual", &s));
     }
 
     #[test]

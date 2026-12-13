@@ -8,7 +8,7 @@ use serde::Deserialize;
 
 use crate::{
     account::User,
-    build::{self, Build},
+    build::{self, Build, Visibility},
     leaderboard::{self, Record},
     store::builds,
     web::{
@@ -120,8 +120,14 @@ impl Person<'_> {
     /// of theirs, those they built and contributed to, for a player those
     /// only naming them, and for an account those it uploaded. With
     /// `favourites`, the ids of the builds the account starred, as on its
-    /// own page, those it keeps private and those it starred too.
-    fn lists(&self, all: &[Build], favourites: Option<&[String]>) -> Vec<List> {
+    /// own page, those it starred too. The user's hidden uploads are
+    /// shown in separate lists on their own page.
+    fn lists(
+        &self,
+        all: &[Build],
+        hidden_uploads: &[Build],
+        favourites: Option<&[String]>,
+    ) -> Vec<List> {
         let pick = |keep: &dyn Fn(&Build) -> bool| -> Vec<Build> {
             all.iter().filter(|s| keep(s)).cloned().collect()
         };
@@ -158,12 +164,23 @@ impl Person<'_> {
             lists.push(list("uploaded", "Uploaded", uploaded));
         }
         if let Some(ids) = favourites {
-            let private = pick(&|s| self.uploaded(s) && !s.entry.public);
-            lists.push(list("private", "Private", private));
+            for visibility in [Visibility::Unlisted, Visibility::Private] {
+                let hidden = hidden_uploads
+                    .iter()
+                    .filter(|s| s.entry.visibility == visibility)
+                    .cloned()
+                    .collect();
+                lists.push(list(visibility.name(), visibility.label(), hidden));
+            }
             // Most lately favourited first.
             let starred = ids
                 .iter()
-                .filter_map(|id| all.iter().find(|s| &s.id == id).cloned())
+                .filter_map(|id| {
+                    all.iter()
+                        .chain(hidden_uploads)
+                        .find(|s| &s.id == id)
+                        .cloned()
+                })
                 .collect();
             lists.push(list("favourites", "Favourites", starred));
         }
@@ -185,11 +202,15 @@ pub(crate) async fn page(
     let account = who.account();
     let own = account
         .filter(|account| viewer.is_some_and(|viewer| viewer.id == account.id));
-    let favourites = match own {
-        Some(account) => Some(builds::favorites(&state.db, account.id).await?),
-        None => None,
+    let (favourites, mut hidden_uploads) = match own {
+        Some(account) => (
+            Some(builds::favorites(&state.db, account.id).await?),
+            builds::hidden_uploads(&state.db, account).await?,
+        ),
+        None => (None, Vec::new()),
     };
-    let lists = who.lists(&all, favourites.as_deref());
+    hidden_uploads.sort_by(|a, b| b.entry.added_at.cmp(&a.entry.added_at));
+    let lists = who.lists(&all, &hidden_uploads, favourites.as_deref());
     // One only named in descriptions opens on those.
     let first = if lists[0].builds.is_empty() {
         lists.iter().position(|list| list.name == "mentioned")
@@ -200,11 +221,10 @@ pub(crate) async fn page(
         .and_then(|show| lists.iter().position(|list| list.name == show))
         .or(first)
         .unwrap_or(0);
-    // A player holds records, among the builds anyone may see: private
-    // ones compete with no one. A name not yet confirmed holds none.
+    // A player holds records among public builds. A name not yet
+    // confirmed holds none.
     let player = matches!(who, Person::Player { .. });
-    let ranked: Vec<&Build> =
-        all.iter().filter(|s| player && s.entry.public).collect();
+    let ranked: Vec<&Build> = all.iter().filter(|_| player).collect();
     let stacks = leaderboard::stacked(ranked.iter().copied());
     let ranked: Vec<&Build> = ranked.into_iter().chain(&stacks).collect();
     let records = leaderboard::records(&ranked);
@@ -276,7 +296,7 @@ mod tests {
             account: None,
         };
         assert_eq!(
-            shown(&who.lists(&all, None)),
+            shown(&who.lists(&all, &[], None)),
             [
                 ("all", vec!["a", "c"]),
                 ("built", vec!["a", "c"]),

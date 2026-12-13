@@ -1,7 +1,7 @@
 //! Each file a build has had: its versions, numbered from 1, the highest
 //! being the one it has now. This is the only place files are kept.
 
-use sqlx::{SqliteExecutor, SqlitePool};
+use sqlx::{SqliteConnection, SqliteExecutor, SqlitePool};
 use uuid::Uuid;
 
 use crate::{
@@ -164,8 +164,8 @@ pub async fn data<'e, E: SqliteExecutor<'e>>(
 /// before one was, its stored file in the colours kept with it or with the
 /// nearest version before it the same size, as a version the site made
 /// keeps its uploader's. Carries no roles. `None` for no such version.
-pub async fn uploaded(
-    db: &SqlitePool,
+pub async fn uploaded<'e, E: SqliteExecutor<'e>>(
+    db: E,
     id: &str,
     version: i64,
 ) -> anyhow::Result<Option<Vec<u8>>> {
@@ -245,6 +245,20 @@ pub async fn current_file<'e, E: SqliteExecutor<'e>>(
     .await?;
     row.map(|row| carrying(row.data, row.roles.as_deref()))
         .transpose()
+}
+
+/// The current version's number and stored file size in bytes, without
+/// loading the file itself.
+pub async fn current_size<'e, E: SqliteExecutor<'e>>(
+    db: E,
+    id: &str,
+) -> Result<Option<(i64, i64)>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT version, length(data) FROM current_file WHERE build_id = ?",
+    )
+    .bind(id)
+    .fetch_optional(db)
+    .await
 }
 
 /// The file `data` carrying the roles kept with it, `roles`, as JSON
@@ -399,6 +413,18 @@ pub async fn replace(
     file: &Prepared,
     how: Replacing<'_>,
 ) -> Result<i64, sqlx::Error> {
+    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
+    let version = replace_in(&mut tx, id, file, how).await?;
+    tx.commit().await?;
+    Ok(version)
+}
+
+pub(crate) async fn replace_in(
+    tx: &mut SqliteConnection,
+    id: &str,
+    file: &Prepared,
+    how: Replacing<'_>,
+) -> Result<i64, sqlx::Error> {
     let (data, roles) = (stored(file)?, roles_json(file));
     // As its uploader sent it, before the file it is worked out from is
     // replaced: what a version the site makes keeps, and what one changed
@@ -408,19 +434,20 @@ pub async fn replace(
          FROM build_version WHERE build_id = ? ORDER BY version DESC"#,
         id
     )
-    .fetch_optional(db)
+    .fetch_optional(&mut *tx)
     .await?;
     let by_site = matches!(
         how,
         Replacing::NextVersion { added_by: Some(by), .. } if by == REDSTONEDB
     );
     let carried = match &newest {
-        Some(row) if by_site || !row.kept => uploaded(db, id, row.version)
-            .await
-            .map_err(|err| sqlx::Error::Protocol(format!("{err:#}")))?,
+        Some(row) if by_site || !row.kept => {
+            uploaded(&mut *tx, id, row.version)
+                .await
+                .map_err(|err| sqlx::Error::Protocol(format!("{err:#}")))?
+        }
         _ => None,
     };
-    let mut tx = db.begin().await?;
     let current = sqlx::query_scalar!(
         r#"SELECT coalesce(max(version), 0) as "version!: i64"
          FROM build_version WHERE build_id = ?"#,
@@ -500,7 +527,6 @@ pub async fn replace(
     )
     .execute(&mut *tx)
     .await?;
-    tx.commit().await?;
     Ok(version)
 }
 

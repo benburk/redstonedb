@@ -34,7 +34,7 @@ pub async fn profile(
         let page = person::showing(&page, show.as_deref());
         return Ok(Redirect::temporary(&page).into_response());
     }
-    let all = builds::visible(&state.db, user_opt.as_ref()).await?;
+    let all = builds::public(&state.db).await?;
     let who = Person::Account(&account);
     person::page(&state, user_opt.as_ref(), &who, show.as_deref(), all).await
 }

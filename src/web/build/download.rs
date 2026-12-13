@@ -22,7 +22,7 @@ use crate::{
     },
     web::{
         self, account::settings::PaletteFields, app_state::AppState,
-        error::AppError,
+        build::detail::visibility_headers, error::AppError,
     },
 };
 
@@ -154,6 +154,9 @@ pub async fn download(
     if !preview && viewer.is_none() {
         return Err(AppError::SignedOut);
     }
+    let s = builds::get_viewable(&state.db, &id, viewer.as_ref())
+        .await?
+        .ok_or(AppError::NotFound)?;
     let counted = !preview && method == Method::GET;
     let theme = match &viewer {
         Some(user) => crate::store::users::palette(&state.db, user.id).await?,
@@ -161,7 +164,7 @@ pub async fn download(
     };
     let palette = asked.palette(fields, theme)?;
     let (filename, data) =
-        export(&state.db, &id, &asked, counted, palette.as_ref()).await?;
+        export(&state.db, &s, &asked, counted, palette.as_ref()).await?;
     if let (true, Some(user)) = (counted, &viewer) {
         let kind = if asked.part.is_some() {
             DownloadKind::Part
@@ -177,20 +180,20 @@ pub async fn download(
     } else {
         data
     };
-    Ok(web::attachment(&filename, data))
+    Ok(visibility_headers(&s, web::attachment(&filename, data)))
 }
 
-/// Build `id`'s file as `asked`, with its name, counted as a download if
+/// Build `s`'s file as `asked`, with its name, counted as a download if
 /// `counted`, in `palette` unless another is asked for, without the roles
-/// it carries; a 404 for no build, or a deleted one.
+/// it carries. The caller checks who may open `s` first.
 pub(in crate::web) async fn export(
     db: &SqlitePool,
-    id: &str,
+    s: &Build,
     asked: &Download,
     counted: bool,
     palette: Option<&Palette>,
 ) -> Result<(String, Vec<u8>), AppError> {
-    let s = builds::get(db, id).await?.ok_or(AppError::NotFound)?;
+    let id = &s.id;
     let data = versions::current_file(db, id)
         .await?
         .ok_or(AppError::NotFound)?;
@@ -204,7 +207,7 @@ pub(in crate::web) async fn export(
         || !s.coloured()
         || !crate::ingest::results::carries_roles(&data)
     {
-        let (filename, data) = shaped(db, id, s, data, asked, counted).await?;
+        let (filename, data) = shaped(db, s, data, asked, counted).await?;
         let data = schem::dust::complete(&data)?;
         return Ok((filename, schem::lines::without(&data)?));
     }
@@ -223,22 +226,21 @@ pub(in crate::web) async fn export(
         Some(needs) => palette::blocks_in(&data, needs, &palette)?,
         None => data,
     };
-    let (filename, data) = shaped(db, id, s, data, asked, counted).await?;
+    let (filename, data) = shaped(db, s, data, asked, counted).await?;
     let data = palette::colour(&data, &palette)?;
     let data = schem::dust::complete(&data)?;
     Ok((filename, schem::lines::without(&data)?))
 }
 
-/// Build `id`'s file as the site shows it, on its card and in the 3D viewer
+/// Build `s`'s file as the site shows it, on its card and in the 3D viewer
 /// alike: in `palette`, or with none the site's own, and for a build the
 /// site can't read, in its author's colours; a 404 for no build.
 pub(in crate::web) async fn shown(
     db: &SqlitePool,
-    id: &str,
+    s: &Build,
     palette: Option<&Palette>,
 ) -> Result<Vec<u8>, AppError> {
-    let (_, data) =
-        export(db, id, &Download::default(), false, palette).await?;
+    let (_, data) = export(db, s, &Download::default(), false, palette).await?;
     Ok(data)
 }
 
@@ -246,8 +248,7 @@ pub(in crate::web) async fn shown(
 /// with stacking markers if asked; counted as a download if `counted`.
 async fn shaped(
     db: &SqlitePool,
-    id: &str,
-    s: Build,
+    s: &Build,
     data: Vec<u8>,
     asked: &Download,
     counted: bool,
@@ -291,18 +292,18 @@ async fn shaped(
             "Too many copies for stacking markers".to_owned(),
         ));
     }
-    let (data, s) = if copies.is_empty() {
-        (data, s)
+    let (data, filename) = if copies.is_empty() {
+        (data, s.filename())
     } else {
         let stacked = stack::plan(&s.stacking, &copies).and_then(|plan| {
             let buses = s.buses();
             let (data, size) = stack::stack(&data, &plan, buses)?;
-            Ok((data, s.stacked(&plan, size)))
+            Ok((data, s.stacked(&plan, size).filename()))
         });
         stacked.map_err(|err| AppError::BadRequest(err.to_string()))?
     };
     if counted {
-        builds::count_download(db, id).await?;
+        builds::count_download(db, &s.id).await?;
     }
     let data = match markers {
         Some(direction) => {
@@ -312,7 +313,6 @@ async fn shaped(
         }
         None => data,
     };
-    let filename =
-        renamed.map_or_else(|| s.filename(), |stem| format!("{stem}.schem"));
+    let filename = renamed.map_or(filename, |stem| format!("{stem}.schem"));
     Ok((filename, data))
 }

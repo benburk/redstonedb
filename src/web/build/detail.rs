@@ -7,7 +7,7 @@ use std::sync::Arc;
 use axum::{
     body::Bytes,
     extract::{Path, Query, State},
-    http::{HeaderMap, StatusCode, header},
+    http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{IntoResponse, Redirect, Response},
 };
 use serde::Deserialize;
@@ -15,7 +15,7 @@ use sqlx::SqlitePool;
 
 use crate::{
     account::User,
-    build::Build,
+    build::{Build, Visibility},
     ingest::{
         jobs,
         prepare::{self, Purpose},
@@ -44,14 +44,16 @@ use crate::{
 };
 
 /// An isometric picture of the build. Cards link to it with the file's hash
-/// in the query, so a changed file gets a new URL and this one can be
-/// cached for good. Each file is drawn once, off the async workers, as
-/// drawing one takes tens of milliseconds.
+/// in the query, so a changed file gets a new URL. Each file is drawn
+/// once, off the async workers, as drawing takes tens of milliseconds.
 pub async fn thumbnail(
     Path(id): Path<String>,
     State(state): State<AppState>,
     viewer: Option<User>,
 ) -> Result<Response, AppError> {
+    let s = builds::get_viewable(&state.db, &id, viewer.as_ref())
+        .await?
+        .ok_or(AppError::NotFound)?;
     // A build is drawn as the 3D viewer shows it: in the viewer's palette,
     // if they chose one, and kept apart from others' pictures of it, else
     // in the site's.
@@ -59,8 +61,7 @@ pub async fn thumbnail(
         Some(user) => crate::store::users::palette(&state.db, user.id).await?,
         None => None,
     };
-    let painted = chosen.is_some();
-    let data = download::shown(&state.db, &id, chosen.as_ref()).await?;
+    let data = download::shown(&state.db, &s, chosen.as_ref()).await?;
     // Kept by what is drawn, so a build whose needs are kept later, its
     // file the same, is drawn again in its theme's building blocks.
     let sha256 = schem::sha256(&data);
@@ -97,20 +98,35 @@ pub async fn thumbnail(
             .insert(sha256, webp.clone());
         webp
     };
-    // The address names the palette, but who may see it is the viewer's.
-    let cache = if painted {
-        "private, max-age=31536000, immutable"
-    } else {
-        "public, max-age=31536000, immutable"
-    };
-    Ok((
-        [
-            (header::CONTENT_TYPE, "image/webp"),
-            (header::CACHE_CONTROL, cache),
-        ],
-        png,
-    )
-        .into_response())
+    // Check access again when a cached picture is requested: the file
+    // can stay the same when its visibility or the viewer changes.
+    Ok(visibility_headers(
+        &s,
+        (
+            [
+                (header::CONTENT_TYPE, "image/webp"),
+                (header::CACHE_CONTROL, "private, no-cache"),
+            ],
+            png,
+        )
+            .into_response(),
+    ))
+}
+
+/// Keeps non-public build responses out of caches and search indexes.
+pub(super) fn visibility_headers(
+    s: &Build,
+    mut response: Response,
+) -> Response {
+    if s.entry.visibility != Visibility::Public {
+        let headers = response.headers_mut();
+        headers.insert(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("private, no-store"),
+        );
+        headers.insert("x-robots-tag", HeaderValue::from_static("noindex"));
+    }
+    response
 }
 
 /// The builds build `id` is similar to that `viewer` may see, with how
@@ -118,10 +134,9 @@ pub async fn thumbnail(
 async fn similar_to(
     db: &SqlitePool,
     id: &str,
-    viewer: Option<&User>,
 ) -> anyhow::Result<Vec<(Build, u32)>> {
     let similar = similar::similar(db, id).await?;
-    Ok(browse::similar::builds(db, &similar, viewer).await?)
+    Ok(browse::similar::builds(db, &similar).await?)
 }
 
 /// Which part of a build's page fixi asks for, to redraw it.
@@ -168,13 +183,18 @@ pub async fn detail(
 ) -> Result<Response, AppError> {
     let db = &state.db;
     let from = back::came_from(&headers, from.as_deref());
-    let s = builds::get(db, &id).await?.ok_or(AppError::NotFound)?;
+    let s = builds::get_viewable(db, &id, user_opt.as_ref())
+        .await?
+        .ok_or(AppError::NotFound)?;
     let simulation = results::current(db, &s).await?;
     let report = simulation.as_ref();
     let simulating = jobs::completing(&id);
     let panel = panel.as_deref().filter(|_| fixi);
     if panel == Some("banner") {
-        return Ok(detail_view::build_banner(&s, simulating).into_response());
+        return Ok(visibility_headers(
+            &s,
+            detail_view::build_banner(&s, simulating).into_response(),
+        ));
     }
     let data = versions::current_file(db, &id).await?.unwrap_or_default();
     let unrecognized = why_not_recognized(&s, &data).await;
@@ -194,11 +214,12 @@ pub async fn detail(
                 .collect(),
         })
         .map_err(|err| err.to_string());
-    let similar = similar_to(db, &id, user_opt.as_ref()).await?;
+    let similar = similar_to(db, &id).await?;
     if panel == Some("info") {
-        return Ok(
-            info_view::build_info(&s, &similar, &file, report).into_response()
-        );
+        return Ok(visibility_headers(
+            &s,
+            info_view::build_info(&s, &similar, &file, report).into_response(),
+        ));
     }
     let mut versions = versions::list(db, &id).await?;
     super::versions::count_changes(db, &id, &mut versions).await?;
@@ -234,21 +255,24 @@ pub async fn detail(
         theme,
         themeable,
     };
-    Ok(detail_view::schematic_page(
-        user_opt.as_ref(),
-        &BuildPage {
-            s: &s,
-            similar: &similar,
-            file: &file,
-            simulation: &simulation,
-            simulating,
-            versions: &versions,
-            favorited,
-            colours,
-            from: from.as_deref(),
-        },
-    )
-    .into_response())
+    Ok(visibility_headers(
+        &s,
+        detail_view::schematic_page(
+            user_opt.as_ref(),
+            &BuildPage {
+                s: &s,
+                similar: &similar,
+                file: &file,
+                simulation: &simulation,
+                simulating,
+                versions: &versions,
+                favorited,
+                colours,
+                from: from.as_deref(),
+            },
+        )
+        .into_response(),
+    ))
 }
 
 /// For build `s`, not verified as its category, one the site recognizes
@@ -296,7 +320,7 @@ pub async fn favorite(
     Fixi(fixi): Fixi,
     axum::Form(Favorite { on, card }): axum::Form<Favorite>,
 ) -> Result<Response, AppError> {
-    builds::get(&state.db, &id)
+    builds::get_viewable(&state.db, &id, Some(&user))
         .await?
         .ok_or(AppError::NotFound)?;
     builds::set_favorite(&state.db, user.id, &id, on.is_some()).await?;
@@ -318,15 +342,22 @@ pub async fn favorite(
 pub async fn poll(
     Path(id): Path<String>,
     State(state): State<AppState>,
+    viewer: Option<User>,
 ) -> Result<Response, AppError> {
-    builds::get(&state.db, &id)
+    let s = builds::get_viewable(&state.db, &id, viewer.as_ref())
         .await?
         .ok_or(AppError::NotFound)?;
     if jobs::completing(&id) {
-        return Ok(StatusCode::NO_CONTENT.into_response());
+        return Ok(visibility_headers(
+            &s,
+            StatusCode::NO_CONTENT.into_response(),
+        ));
     }
     let page = format!("/schematics/{id}#checks");
-    Ok((StatusCode::NO_CONTENT, [("FX-Redirect", page)]).into_response())
+    Ok(visibility_headers(
+        &s,
+        (StatusCode::NO_CONTENT, [("FX-Redirect", page)]).into_response(),
+    ))
 }
 
 /// Where a deleted build's page goes back to.
@@ -347,7 +378,7 @@ pub async fn delete(
     SignedIn(by): SignedIn,
     axum::Form(deleting): axum::Form<Deleting>,
 ) -> Result<Response, AppError> {
-    let s = builds::get(&state.db, &id)
+    let s = builds::get_viewable(&state.db, &id, Some(&by))
         .await?
         .ok_or(AppError::NotFound)?;
     if !by.may_delete(&s) {

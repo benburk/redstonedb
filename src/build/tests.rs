@@ -24,7 +24,7 @@ fn cla() -> Build {
             ..File::default()
         },
         entry: Entry {
-            public: true,
+            visibility: crate::build::Visibility::Public,
             ..Entry::default()
         },
         stacking: Vec::new(),
@@ -192,6 +192,7 @@ fn only_a_mod_a_confirmed_author_or_the_uploader_may_edit() {
         display_name: None,
         avatar: None,
         role,
+        upload_restriction: None,
         minecraft_name: name.map(str::to_owned),
         minecraft_verified: verified,
         minecraft_uuid: None,

@@ -2,7 +2,7 @@
 //! and the order, read from its query string and written back.
 
 use crate::{
-    build::tag,
+    build::{Visibility, tag},
     screen::{self, Field, Picks},
 };
 
@@ -98,6 +98,8 @@ pub struct HomeQuery {
     pub picks: Picks,
     /// Tag filters, each needing a match; commas within one give choices.
     pub tags: Vec<String>,
+    /// An explicit request for builds kept off the public listing.
+    pub hidden: Option<Visibility>,
 }
 
 impl HomeQuery {
@@ -179,6 +181,10 @@ impl HomeQuery {
             match key.as_ref() {
                 "q" => query.q = value,
                 "sort" => query.sort = Sort::parse(&value),
+                "visibility" => {
+                    query.hidden = Visibility::parse(&value)
+                        .filter(|v| *v != Visibility::Public);
+                }
                 "tag"
                     if [tag::FAILING, tag::UNTESTED]
                         .contains(&tag::name(&value).as_str()) =>
@@ -209,7 +215,10 @@ impl HomeQuery {
     /// the home page shows its index, so every build has an address of its
     /// own, `/builds`.
     pub fn narrows(&self) -> bool {
-        !self.q.is_empty() || !self.picks.is_empty() || !self.tags.is_empty()
+        !self.q.is_empty()
+            || !self.picks.is_empty()
+            || !self.tags.is_empty()
+            || self.hidden.is_some()
     }
 
     /// Its address, such as `/?category=adder&q=8b`, as
@@ -234,6 +243,9 @@ impl HomeQuery {
         for (name, picks) in picked.iter().filter(|(name, _)| *name != category)
         {
             params.append_pair(name, picks);
+        }
+        if let Some(visibility) = self.hidden {
+            params.append_pair("visibility", visibility.name());
         }
         if !self.q.is_empty() {
             params.append_pair("q", &self.q);

@@ -5,7 +5,7 @@
 
 use uuid::Uuid;
 
-use crate::build::Build;
+use crate::build::{Build, Visibility};
 
 /// The account of `RedstoneDB` itself, the author of the versions the site
 /// makes, as when it takes out a build's unused blocks. No one signs in as
@@ -18,10 +18,11 @@ pub const REDSTONEDB: Uuid = Uuid::from_u128(0xdb);
 pub enum Role {
     /// Uploads builds.
     User,
-    /// Also edits, merges, and deletes any build, and makes new tags.
+    /// Also edits, merges, and deletes public builds, makes new tags, and
+    /// manages upload restrictions for users.
     Mod,
-    /// Also sets roles, lists private builds, and keeps the moderation
-    /// log, where deleted builds are restored.
+    /// Also manages hidden builds, sets roles, and restores deleted builds
+    /// from the moderation log.
     Admin,
 }
 
@@ -51,6 +52,8 @@ pub struct User {
     /// The Discord avatar's hash.
     pub avatar: Option<String>,
     pub role: Role,
+    /// The reason staff restricted this account from uploading, if active.
+    pub upload_restriction: Option<String>,
     /// The in-game name the person gave, if any.
     pub minecraft_name: Option<String>,
     /// Whether an admin has confirmed the Minecraft name is the person's.
@@ -76,22 +79,33 @@ pub struct SchematiLink {
 }
 
 impl User {
-    /// Whether the account may edit any build's details and tags.
+    /// Whether the account may submit builds and versions.
+    pub fn can_upload(&self) -> bool {
+        self.upload_restriction.is_none()
+    }
+
+    /// Staff manage upload restrictions for accounts below their role.
+    pub fn may_restrict_uploads(&self, account: &User) -> bool {
+        self.role > account.role && account.id != REDSTONEDB
+    }
+
+    /// Whether the account may edit any public build's details and tags.
     pub fn can_edit(&self) -> bool {
         self.role >= Role::Mod
     }
 
-    /// Whether the account may edit this build: a mod or admin may edit
-    /// any, an author the ones crediting their confirmed Minecraft name,
-    /// and an uploader the ones they uploaded.
+    /// An uploader or admin can manage a hidden build. Public builds
+    /// can also be edited by a mod or an author with a confirmed name.
     pub fn may_edit(&self, s: &Build) -> bool {
-        self.can_edit() || self.built(s) || self.uploaded(s)
+        self.manages_hidden(s)
+            || (s.entry.visibility == Visibility::Public
+                && (self.can_edit() || self.built(s)))
     }
 
     /// Whether the account may restore an earlier version of the build:
-    /// its uploader, or a mod or admin.
+    /// its uploader, an admin, or a mod for a public build.
     pub fn may_restore(&self, s: &Build) -> bool {
-        self.uploaded(s) || self.can_edit()
+        self.can_upload() && self.may_delete(s)
     }
 
     /// Whether the account uploaded the build through the site.
@@ -111,7 +125,7 @@ impl User {
             })
     }
 
-    /// Whether the account may delete any build: a mod's or admin's.
+    /// Whether the account may delete any public build.
     pub fn can_delete(&self) -> bool {
         self.role >= Role::Mod
     }
@@ -122,10 +136,29 @@ impl User {
         self.role >= Role::Mod
     }
 
-    /// Whether the account may delete this build: its uploader, or a mod
-    /// or admin.
+    /// Whether the account may delete this build: its uploader, an admin,
+    /// or a mod for a public build.
     pub fn may_delete(&self, s: &Build) -> bool {
-        self.uploaded(s) || self.can_delete()
+        self.manages_hidden(s)
+            || (s.entry.visibility == Visibility::Public && self.can_delete())
+    }
+
+    /// Whether the account may discover and manage a non-public build.
+    pub fn manages_hidden(&self, s: &Build) -> bool {
+        self.is_admin() || self.uploaded(s)
+    }
+
+    /// Whether the account can change this build to `visibility`.
+    pub fn may_set_visibility(
+        &self,
+        s: &Build,
+        visibility: Visibility,
+    ) -> bool {
+        self.may_edit(s)
+            && (self.can_upload()
+                || s.entry.visibility == Visibility::Public
+                || s.entry.visibility == visibility
+                || visibility == Visibility::Private)
     }
 
     pub fn is_admin(&self) -> bool {
@@ -152,10 +185,8 @@ impl User {
     }
 }
 
-/// Whether listings show build `s` to `viewer`: a public build to anyone,
-/// and a private one to its uploader and admins. Anyone with its link may
-/// open it either way.
-pub fn lists(viewer: Option<&User>, s: &Build) -> bool {
-    s.entry.public
-        || viewer.is_some_and(|user| user.is_admin() || user.uploaded(s))
+/// Whether `viewer` can open build `s` from a link.
+pub fn can_view(viewer: Option<&User>, s: &Build) -> bool {
+    s.entry.visibility != Visibility::Private
+        || viewer.is_some_and(|user| user.manages_hidden(s))
 }

@@ -2,7 +2,7 @@
 //! to the site's rules, ready to store.
 
 use crate::{
-    build::{Build, Credits, Reason, Specs},
+    build::{Build, Credits, Reason, Specs, Visibility},
     category::Category,
     stack::StackDirection,
 };
@@ -25,6 +25,9 @@ pub struct Details {
     /// A date such as `2024-02-02`.
     pub built_on: Option<String>,
     pub description: Option<String>,
+    /// The visibility chosen when uploading or editing. An edit that
+    /// leaves this empty keeps the stored setting.
+    pub visibility: Option<Visibility>,
     /// Flags it has; any not of its category are dropped.
     pub flags: Vec<String>,
     /// The names credited, each respelled as its player spells it.
@@ -48,6 +51,7 @@ impl Details {
             specs: s.specs.clone(),
             built_on: s.built_on.clone(),
             description: s.description.clone(),
+            visibility: None,
             flags: s.flags.iter().map(|flag| flag.name.to_owned()).collect(),
             credits: s.credits.clone(),
             stacking: s.stacking.clone(),

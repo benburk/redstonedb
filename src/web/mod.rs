@@ -95,6 +95,9 @@ async fn error_pages(
     let body = match page {
         ErrorPage::NotFound => ui::layout::not_found(viewer.as_ref()),
         ErrorPage::Forbidden => ui::layout::forbidden(viewer.as_ref()),
+        ErrorPage::UploadRestricted => {
+            submit::upload_view::restricted(viewer.as_ref())
+        }
     };
     (response.status(), body).into_response()
 }

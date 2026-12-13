@@ -6,7 +6,7 @@ use sqlx::SqlitePool;
 
 use crate::{
     account::User,
-    build::{Build, Credits, Details, FileFacts, Specs, tag},
+    build::{Build, Credits, Details, FileFacts, Specs, Visibility, tag},
     category::{Category, Guessed, Logic},
     ingest::read::{self, Analysis},
     interface::{self, Interface, Orientation},
@@ -136,8 +136,8 @@ pub struct Form {
     pub contributors: Vec<String>,
     /// From the tag pills and anything typed beside them.
     pub tags: Vec<String>,
-    /// Whether anyone may see the build, or only its uploader.
-    pub public: bool,
+    /// A [`Visibility`]'s name, or empty when the form did not specify one.
+    pub visibility: String,
 }
 
 /// The date the date field's boxes give, such as `2024-02-02`, a single
@@ -218,7 +218,7 @@ impl Form {
                 .iter()
                 .map(|name| tag::name(name))
                 .collect(),
-            public: !get("public").is_empty(),
+            visibility: get("visibility"),
         }
     }
 
@@ -253,7 +253,7 @@ impl Form {
                 .filter(|tag| !tag.is_derived())
                 .map(|tag| tag.name.clone())
                 .collect(),
-            public: s.entry.public,
+            visibility: s.entry.visibility.name().to_owned(),
         }
     }
 
@@ -274,7 +274,7 @@ impl Form {
             synchronized: Some(true),
             stack_rows: vec![StackRow::suggested(orientation, size)],
             category,
-            public: true,
+            visibility: Visibility::Public.name().to_owned(),
             ..Form::default()
         }
     }
@@ -310,7 +310,7 @@ impl Form {
             authors: self.authors,
             contributors: self.contributors,
             tags: self.tags,
-            public: self.public,
+            visibility: self.visibility,
         }
     }
 
@@ -361,6 +361,15 @@ impl Form {
         let width = number(&self.width, "Width")?;
         let text = |value: &str| Some(value.to_owned());
         Ok(Details {
+            visibility: if self.visibility.is_empty() {
+                None
+            } else {
+                Some(
+                    Visibility::parse(&self.visibility).ok_or_else(|| {
+                        "Choose a build visibility".to_owned()
+                    })?,
+                )
+            },
             category: self.category.clone(),
             name: text(&self.name),
             specs: Specs {

@@ -5,7 +5,7 @@
 use maud::{Markup, html};
 
 use crate::{
-    build::tag::Tag,
+    build::{Visibility, tag::Tag},
     category::{self, Category, Logic},
     ingest::read::FromFile,
     interface::Orientation,
@@ -215,12 +215,17 @@ pub(crate) fn fields(
             }
             span id="description-help" class="message" { "Write @name to link a player by their in-game name." }
         }
-        div class="field" {
+        label class="field" {
             span { "Visibility" }
-            label class="flex items-center gap-2" {
-                input type="checkbox" name="public" value="yes" checked[f.public]
-                    class="size-4 appearance-auto";
-                "Public: anyone can find it. Untick to keep it off the listings, for only people you give its link."
+            select name="visibility" class="input" aria-describedby="visibility-help" {
+                @for visibility in Visibility::ALL {
+                    option value=(visibility.name()) selected[f.visibility == visibility.name()] {
+                        (visibility.label())
+                    }
+                }
+            }
+            span id="visibility-help" class="message" {
+                "Public builds appear in listings. Anyone with the link can open an unlisted build. Only the uploader and admins can open a private build."
             }
         }
     }

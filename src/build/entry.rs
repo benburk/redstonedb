@@ -18,10 +18,45 @@ pub struct Entry {
     pub downloads: i64,
     /// How many people have favourited it.
     pub favorites: i64,
-    /// Whether it is listed for everyone; a private build is listed only
-    /// for its uploader and admins, though anyone with its link sees it.
-    pub public: bool,
+    pub visibility: Visibility,
     /// Whether it was deleted, kept for an admin to restore; only the
     /// moderation log loads one.
     pub deleted: bool,
+}
+
+/// How people can find and open a build.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, sqlx::Type)]
+#[sqlx(type_name = "TEXT", rename_all = "lowercase")]
+pub enum Visibility {
+    /// Listed for everyone.
+    #[default]
+    Public,
+    /// Anyone with the link can open it.
+    Unlisted,
+    /// Only the uploader and administrators can open it.
+    Private,
+}
+
+impl Visibility {
+    pub const ALL: [Self; 3] = [Self::Public, Self::Unlisted, Self::Private];
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Public => "public",
+            Self::Unlisted => "unlisted",
+            Self::Private => "private",
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Public => "Public",
+            Self::Unlisted => "Unlisted",
+            Self::Private => "Private",
+        }
+    }
+
+    pub fn parse(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|v| v.name() == name)
+    }
 }

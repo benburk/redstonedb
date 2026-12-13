@@ -18,6 +18,8 @@ pub enum AppError {
     NotFound,
     /// Signed in, but not allowed to do this.
     Forbidden,
+    /// The account's upload access was restricted by staff.
+    UploadRestricted,
     /// Not signed in, for something that needs an account: off to the
     /// login page.
     SignedOut,
@@ -33,11 +35,19 @@ pub enum AppError {
 pub enum ErrorPage {
     NotFound,
     Forbidden,
+    UploadRestricted,
 }
 
 impl<E: Into<anyhow::Error>> From<E> for AppError {
     fn from(err: E) -> Self {
-        AppError::Internal(err.into())
+        let err = err.into();
+        if err.chain().any(|cause| {
+            matches!(cause.downcast_ref::<sqlx::Error>(),
+                Some(sqlx::Error::Database(db)) if db.message() == "upload restricted")
+        }) {
+            return AppError::UploadRestricted;
+        }
+        AppError::Internal(err)
     }
 }
 
@@ -62,6 +72,9 @@ impl IntoResponse for AppError {
             }
             AppError::Forbidden => {
                 page(StatusCode::FORBIDDEN, ErrorPage::Forbidden)
+            }
+            AppError::UploadRestricted => {
+                page(StatusCode::FORBIDDEN, ErrorPage::UploadRestricted)
             }
             AppError::SignedOut => {
                 Redirect::to("/sessions/new").into_response()

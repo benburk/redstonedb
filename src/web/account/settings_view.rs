@@ -34,6 +34,11 @@ pub fn settings(
         &html! {
             div class="max-w-calm" {
                 h1 class={ (PAGE_TITLE) " mb-6" } { "Settings" }
+                @if !user.can_upload() {
+                    p class="mb-4 text-danger" {
+                        a href="/upload" { "Uploads are restricted for your account." }
+                    }
+                }
                 dl class="divide-y divide-line" {
                     (minecraft_row(user, minecraft))
                     (schemati_row(schemati_link, schemati))

@@ -112,6 +112,10 @@ pub fn person(viewer: Option<&User>, page: &PersonPage) -> Markup {
                     }
                 }
             }
+            @if let Some(account) = account
+                && viewer.is_some_and(|viewer| viewer.may_restrict_uploads(account)) {
+                (upload_access(account))
+            }
             @if !records.is_empty() {
                 section aria-labelledby="records-heading" class="mb-10" {
                     h2 id="records-heading" class={ (SECTION_TITLE) " mb-3" } { "Records" }
@@ -126,6 +130,39 @@ pub fn person(viewer: Option<&User>, page: &PersonPage) -> Markup {
             }
         },
     )
+}
+
+/// Staff's upload restriction controls for the account on this profile.
+fn upload_access(account: &User) -> Markup {
+    let action = format!("/users/{}/upload-restriction", account.id);
+    html! {
+        div class="mb-8 max-w-form" {
+            @if let Some(reason) = &account.upload_restriction {
+                p class="mb-1 font-semibold text-danger" { "Uploads restricted" }
+                p class="mb-3 whitespace-pre-wrap text-muted" { (reason) }
+                form method="post" action=(action) {
+                    button type="submit" name="action" value="restore" class="btn btn-quiet" {
+                        "Restore uploads"
+                    }
+                }
+            } @else {
+                details class="rounded-overlay border border-line bg-raised p-4 shadow-sm" {
+                    summary class="cursor-pointer font-semibold" { "Restrict uploads" }
+                    form method="post" action=(action) class="mt-2 flex flex-col gap-3" {
+                        label class="field" {
+                            span { "Reason shown to this account" }
+                            textarea name="reason" required maxlength="500" rows="3" class="input" {}
+                        }
+                        div {
+                            button type="submit" name="action" value="restrict" class="btn btn-danger" {
+                                "Restrict uploads"
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// What an empty list named `list` says in place of its builds, on one's

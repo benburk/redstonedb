@@ -62,8 +62,7 @@ pub async fn show(
         };
         return Ok(Redirect::permanent(&path).into_response());
     }
-    // Private builds compete with no one.
-    let all = builds::visible(&state.db, None).await?;
+    let all = builds::public(&state.db).await?;
     let categories = Category::all();
     let Some(chosen) = categories.iter().find(|c| c.name == category) else {
         return Err(AppError::NotFound);
@@ -99,7 +98,7 @@ pub async fn people(
         let path = format!("/leaderboards/{category}");
         return Ok(Redirect::to(&path).into_response());
     }
-    let all = builds::visible(&state.db, None).await?;
+    let all = builds::public(&state.db).await?;
     let categories = Category::all();
     let stacks = leaderboard::stacked(&all);
     let builds: Vec<&Build> = all.iter().chain(&stacks).collect();

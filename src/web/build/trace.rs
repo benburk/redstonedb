@@ -9,6 +9,7 @@ use axum::{
 use maud::html;
 
 use crate::{
+    account::User,
     category::Kind,
     ingest::results,
     interface::Interface,
@@ -165,9 +166,12 @@ fn glitch(
 pub async fn glitch_fragment(
     Path(id): Path<String>,
     State(state): State<AppState>,
+    viewer: Option<User>,
 ) -> Result<Response, AppError> {
     let db = &state.db;
-    let s = builds::get(db, &id).await?.ok_or(AppError::NotFound)?;
+    let s = builds::get_viewable(db, &id, viewer.as_ref())
+        .await?
+        .ok_or(AppError::NotFound)?;
     let report = results::current(db, &s).await?;
     let Some(timing) = report.as_ref().and_then(|r| r.timing()).cloned() else {
         return Ok(html! {}.into_response());

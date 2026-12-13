@@ -5,14 +5,19 @@
 
 mod common;
 
-use std::sync::Arc;
+use std::{
+    io::{Cursor, Read as _},
+    sync::Arc,
+};
 
 use app::{
     account::{Role, User},
-    build::Details,
+    build::{Details, Visibility},
     store::{
+        activity::{self, Filter, Kind},
         builds,
         sessions::{Session, now_micros},
+        versions::{self, Replacing},
     },
     thumbnail::{Assets, Renderer},
     web::{self, app_state::AppState},
@@ -96,6 +101,52 @@ impl Site {
         self.ask(reqwest::Method::GET, path, cookie).await
     }
 
+    async fn form(
+        &self,
+        path: &str,
+        cookie: &str,
+        body: &str,
+    ) -> reqwest::Response {
+        self.client
+            .post(format!("{}{path}", self.base))
+            .header(header::COOKIE, cookie)
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .body(body.to_owned())
+            .send()
+            .await
+            .unwrap()
+    }
+
+    async fn multipart(
+        &self,
+        path: &str,
+        cookie: &str,
+        fields: &[(&str, &str)],
+    ) -> reqwest::Response {
+        use std::fmt::Write as _;
+        let boundary = "redstonedb-test";
+        let mut body = String::new();
+        for (name, value) in fields {
+            write!(
+                body,
+                "--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n"
+            )
+            .unwrap();
+        }
+        write!(body, "--{boundary}--\r\n").unwrap();
+        self.client
+            .post(format!("{}{path}", self.base))
+            .header(header::COOKIE, cookie)
+            .header(
+                header::CONTENT_TYPE,
+                format!("multipart/form-data; boundary={boundary}"),
+            )
+            .body(body)
+            .send()
+            .await
+            .unwrap()
+    }
+
     /// An adder uploaded by `by`.
     async fn adder(&self, by: &User) -> String {
         let given = Details {
@@ -113,6 +164,144 @@ fn location(response: &reqwest::Response) -> &str {
         .get(header::LOCATION)
         .and_then(|value| value.to_str().ok())
         .unwrap_or_default()
+}
+
+async fn zip_download(
+    site: &Site,
+    cookie: Option<&str>,
+    form: String,
+) -> reqwest::Response {
+    let mut request = site
+        .client
+        .post(format!("{}/builds/download", site.base))
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .body(form);
+    if let Some(cookie) = cookie {
+        request = request.header(header::COOKIE, cookie);
+    }
+    request.send().await.unwrap()
+}
+
+#[tokio::test]
+async fn a_zip_download_contains_and_counts_each_current_file_once() {
+    let site = Site::start().await;
+    let owner = common::sign_in(&site.db, "1", "steve").await;
+    let other = common::sign_in(&site.db, "2", "alex").await;
+    let given = Details {
+        category: "other".to_owned(),
+        name: Some("Circuit".to_owned()),
+        ..Details::default()
+    };
+    let first =
+        common::store(&site.db, "alpha-rca", given.clone(), Some(&owner)).await;
+    let second =
+        common::store(&site.db, "alpha-cla", given, Some(&owner)).await;
+    builds::set_visibility(&site.db, &second, Visibility::Unlisted)
+        .await
+        .unwrap();
+    second_version(&site.db, &first).await;
+
+    let cookie = site.session(&other).await;
+    let response = zip_download(
+        &site,
+        Some(&cookie),
+        format!("id={first}&id={second}&id={first}"),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()[header::CONTENT_TYPE], "application/zip");
+    assert_eq!(
+        response.headers()[header::CONTENT_DISPOSITION],
+        "attachment; filename=\"RedstoneDB.zip\""
+    );
+
+    let data = response.bytes().await.unwrap();
+    let mut zip = zip::ZipArchive::new(Cursor::new(data)).unwrap();
+    assert_eq!(zip.len(), 2);
+    for (index, (id, version, filename)) in [
+        (&first, 2, "Circuit.schem"),
+        (&second, 1, "Circuit_2.schem"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut contents = Vec::new();
+        {
+            let mut member = zip.by_index(index).unwrap();
+            assert_eq!(member.name(), filename);
+            member.read_to_end(&mut contents).unwrap();
+        }
+        let stored = app::store::versions::data(&site.db, id, version)
+            .await
+            .unwrap()
+            .unwrap();
+        let stored = app::schem::dust::complete(&stored).unwrap();
+        assert_eq!(contents, app::schem::lines::without(&stored).unwrap());
+        let build = builds::get(&site.db, id).await.unwrap().unwrap();
+        assert_eq!(build.entry.downloads, 1);
+        assert_eq!(
+            downloads(&site.db, id).await,
+            [(Some(other.id), version, "file".to_owned())]
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_zip_with_any_inaccessible_build_is_refused_without_counting() {
+    let site = Site::start().await;
+    let owner = common::sign_in(&site.db, "1", "steve").await;
+    let moderator = common::sign_in(&site.db, "2", "alex").await;
+    User::set_role(&site.db, moderator.id, Role::Mod)
+        .await
+        .unwrap();
+    let public = site.adder(&owner).await;
+    let private = common::store(
+        &site.db,
+        "alpha-cla",
+        Details {
+            category: "adder".to_owned(),
+            ..Details::default()
+        },
+        Some(&owner),
+    )
+    .await;
+    builds::set_visibility(&site.db, &private, Visibility::Private)
+        .await
+        .unwrap();
+
+    let response = zip_download(&site, None, format!("id={public}")).await;
+    assert_eq!(response.status(), StatusCode::SEE_OTHER);
+    assert_eq!(location(&response), "/sessions/new");
+
+    let cookie = site.session(&moderator).await;
+    for id in [private.as_str(), "missing"] {
+        let response =
+            zip_download(&site, Some(&cookie), format!("id={public}&id={id}"))
+                .await;
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    }
+    for form in [
+        String::new(),
+        (0..51)
+            .map(|n| format!("id={n}"))
+            .collect::<Vec<_>>()
+            .join("&"),
+    ] {
+        let response = zip_download(&site, Some(&cookie), form).await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    }
+    let response = zip_download(&site, Some(&cookie), "id=".repeat(8192)).await;
+    assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    assert!(downloads(&site.db, &public).await.is_empty());
+    assert!(downloads(&site.db, &private).await.is_empty());
+    let build = builds::get(&site.db, &public).await.unwrap().unwrap();
+    assert_eq!(build.entry.downloads, 0);
+
+    let cookie = site.session(&owner).await;
+    let response =
+        zip_download(&site, Some(&cookie), format!("id={public}&id={private}"))
+            .await;
+    assert_eq!(response.status(), StatusCode::OK);
 }
 
 #[tokio::test]
@@ -133,6 +322,177 @@ async fn a_visitor_signed_out_is_sent_to_log_in_to_upload_or_edit() {
         assert_eq!(response.status(), StatusCode::SEE_OTHER, "{path}");
         assert_eq!(location(&response), "/sessions/new", "{path}");
     }
+}
+
+#[tokio::test]
+async fn staff_can_restrict_and_restore_an_accounts_upload_access() {
+    let site = Site::start().await;
+    let owner = common::sign_in(&site.db, "1", "steve").await;
+    let staff = common::sign_in(&site.db, "2", "alex").await;
+    let admin = common::sign_in(&site.db, "3", "herobrine").await;
+    User::set_role(&site.db, staff.id, Role::Mod).await.unwrap();
+    User::set_role(&site.db, admin.id, Role::Admin)
+        .await
+        .unwrap();
+    let owners = site.session(&owner).await;
+    let staff_cookie = site.session(&staff).await;
+    let admin_cookie = site.session(&admin).await;
+    let action = format!("/users/{}/upload-restriction", owner.id);
+    let profile = site.get("/users/steve", Some(&staff_cookie)).await;
+    assert!(profile.text().await.unwrap().contains(&action));
+    let profile = site.get("/users/steve", Some(&owners)).await;
+    assert!(!profile.text().await.unwrap().contains(&action));
+    let restrict =
+        "action=restrict&reason=Repeated+unverified+generated+builds";
+    assert_eq!(
+        site.form(&action, &owners, restrict).await.status(),
+        StatusCode::FORBIDDEN
+    );
+    let peer = format!("/users/{}/upload-restriction", staff.id);
+    let superior = format!("/users/{}/upload-restriction", admin.id);
+    for path in [peer, superior] {
+        assert_eq!(
+            site.form(&path, &staff_cookie, restrict).await.status(),
+            StatusCode::FORBIDDEN
+        );
+    }
+    assert_eq!(
+        site.form(&action, &staff_cookie, "action=restrict&reason=+++")
+            .await
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+    for _ in 0..2 {
+        let response = site.form(&action, &staff_cookie, restrict).await;
+        assert_eq!(response.status(), StatusCode::SEE_OTHER);
+        assert_eq!(location(&response), "/users/steve");
+    }
+    let profile = site.get("/users/steve", Some(&staff_cookie)).await;
+    assert!(profile.text().await.unwrap().contains("Restore uploads"));
+
+    let renamed = common::sign_in(&site.db, "1", "steve-renamed").await;
+    assert_eq!(renamed.id, owner.id);
+    assert!(!renamed.can_upload());
+    let response = site.form(&action, &staff_cookie, "action=restore").await;
+    assert_eq!(response.status(), StatusCode::SEE_OTHER);
+    assert_eq!(location(&response), "/users/steve-renamed");
+    assert_eq!(
+        site.get("/upload", Some(&owners)).await.status(),
+        StatusCode::OK
+    );
+
+    let log =
+        activity::page(&site.db, &admin, Filter::UploadRestrictions, None, 20)
+            .await
+            .unwrap();
+    assert_eq!(log.events.len(), 2);
+    for event in &log.events {
+        assert_eq!(event.user, Some(staff.id));
+        assert_eq!(event.account, Some(owner.id));
+    }
+    assert!(log.events.iter().any(|event| {
+        event.kind == Kind::RestrictUploads
+            && event.detail.as_deref()
+                == Some("Repeated unverified generated builds")
+    }));
+    assert!(
+        log.events
+            .iter()
+            .any(|event| event.kind == Kind::RestoreUploads)
+    );
+    let page = site
+        .get("/log?show=upload-restrictions", Some(&admin_cookie))
+        .await;
+    let page = page.text().await.unwrap();
+    assert!(page.contains("restricted uploads for"));
+    assert!(page.contains("restored uploads for"));
+}
+
+#[tokio::test]
+async fn restricted_accounts_can_browse_and_edit_details_but_cannot_submit_files()
+ {
+    let site = Site::start().await;
+    let owner = common::sign_in(&site.db, "1", "steve").await;
+    let staff = common::sign_in(&site.db, "2", "alex").await;
+    User::set_role(&site.db, staff.id, Role::Mod).await.unwrap();
+    let owners = site.session(&owner).await;
+    let id = site.adder(&owner).await;
+    let build = format!("/schematics/{id}");
+    let edit = format!("{build}/edit");
+    let how = Replacing::NextVersion {
+        added_by: Some(owner.id),
+        added_from: None,
+        note: None,
+        restores: None,
+    };
+    let next = common::conventional("alpha-rca-slice");
+    assert_eq!(
+        versions::replace(&site.db, &id, &next, how).await.unwrap(),
+        2
+    );
+    let reason = "Repeated unverified submissions";
+    assert!(
+        User::set_upload_restriction(
+            &site.db,
+            staff.id,
+            owner.id,
+            Some(reason)
+        )
+        .await
+        .unwrap()
+    );
+
+    for path in ["/builds", &build, &format!("{build}/download"), &edit] {
+        assert_eq!(
+            site.get(path, Some(&owners)).await.status(),
+            StatusCode::OK,
+            "{path}"
+        );
+    }
+    for path in [
+        "/upload",
+        "/upload/stale-analysis",
+        "/upload/stale-analysis/progress",
+        &format!("{build}/versions/new"),
+        &format!("{build}/versions/check/stale-check"),
+    ] {
+        let response = site.get(path, Some(&owners)).await;
+        assert_eq!(response.status(), StatusCode::FORBIDDEN, "{path}");
+        assert!(response.text().await.unwrap().contains(reason), "{path}");
+    }
+    for (path, fields) in [
+        ("/upload/preview", vec![]),
+        ("/upload", vec![("data", "stale-upload")]),
+        (edit.as_str(), vec![("action", "file")]),
+        (edit.as_str(), vec![("data", "stale-version")]),
+    ] {
+        let response = site.multipart(path, &owners, &fields).await;
+        assert_eq!(response.status(), StatusCode::FORBIDDEN, "{path}");
+    }
+    let restore = format!("{build}/versions/1/restore");
+    assert_eq!(
+        site.form(&restore, &owners, "").await.status(),
+        StatusCode::FORBIDDEN
+    );
+    let next = common::conventional("vert-3t-cca");
+    let refused = versions::replace(&site.db, &id, &next, how)
+        .await
+        .unwrap_err();
+    assert!(refused.to_string().contains("upload restricted"));
+    assert_eq!(versions::list(&site.db, &id).await.unwrap().len(), 2);
+
+    let fields = [
+        ("category", "adder"),
+        ("orientation", "horz"),
+        ("visibility", "public"),
+        ("description", "An edited description."),
+    ];
+    assert_eq!(
+        site.multipart(&edit, &owners, &fields).await.status(),
+        StatusCode::SEE_OTHER
+    );
+    let saved = builds::get(&site.db, &id).await.unwrap().unwrap();
+    assert_eq!(saved.description.as_deref(), Some("An edited description."));
 }
 
 #[tokio::test]
@@ -259,6 +619,16 @@ async fn an_uploader_deletes_their_own_build() {
         .await
         .unwrap();
     let admins = site.session(&admin).await;
+    let moderator = common::sign_in(&site.db, "4", "alex").await;
+    User::set_role(&site.db, moderator.id, Role::Mod)
+        .await
+        .unwrap();
+    let mods = site.session(&moderator).await;
+    let log = site.get("/log?show=deletions", Some(&mods)).await;
+    let log = log.text().await.unwrap();
+    assert!(log.contains(" deleted "), "{log}");
+    assert!(!log.contains(&restore), "{log}");
+
     let log = site.get("/log?show=deletions", Some(&admins)).await;
     let log = log.text().await.unwrap();
     assert!(log.contains(" deleted "), "{log}");
@@ -276,6 +646,257 @@ async fn an_uploader_deletes_their_own_build() {
     assert!(builds::get(&site.db, &id).await.unwrap().is_some());
     let log = site.get("/log", Some(&admins)).await.text().await.unwrap();
     assert!(log.contains(" restored "), "{log}");
+}
+
+async fn bulk_edit(
+    site: &Site,
+    ids: &[&str],
+    action: &str,
+    visibility: &str,
+    cookie: Option<&str>,
+) -> reqwest::Response {
+    let body = form_urlencoded::Serializer::new(String::new())
+        .extend_pairs(ids.iter().map(|&id| ("id", id)))
+        .append_pair("action", action)
+        .append_pair("visibility", visibility)
+        .append_pair("next", "/?category=adder")
+        .finish();
+    let mut request = site
+        .client
+        .post(format!("{}/builds/edit", site.base))
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .body(body);
+    if let Some(cookie) = cookie {
+        request = request.header(header::COOKIE, cookie);
+    }
+    request.send().await.unwrap()
+}
+
+#[tokio::test]
+async fn bulk_visibility_edits_follow_the_results_and_keep_an_audit() {
+    let site = Site::start().await;
+    let owner = common::sign_in(&site.db, "1", "steve").await;
+    let details = Details {
+        category: "adder".to_owned(),
+        description: Some("Synthesized by Redmake".to_owned()),
+        ..Details::default()
+    };
+    let first =
+        common::store(&site.db, "alpha-rca", details.clone(), Some(&owner))
+            .await;
+    let second =
+        common::store(&site.db, "alpha-cla", details, Some(&owner)).await;
+    let human = common::store(
+        &site.db,
+        "cca-8-repeater-out",
+        Details {
+            category: "adder".to_owned(),
+            description: Some("Built by hand".to_owned()),
+            ..Details::default()
+        },
+        Some(&owner),
+    )
+    .await;
+    let owners = site.session(&owner).await;
+    let found = site
+        .get(
+            "/?status=all&q=description%3A%22Synthesized+by+Redmake%22",
+            Some(&owners),
+        )
+        .await;
+    let found = found.text().await.unwrap();
+    assert!(found.contains("Select all shown"));
+    assert!(found.contains(r#"formaction="/builds/download""#));
+    for id in [&first, &second] {
+        assert!(found.contains(&format!(r#"name="id" value="{id}""#)));
+    }
+    assert!(!found.contains(&human));
+
+    let response = bulk_edit(
+        &site,
+        &[&first, &second, &first],
+        "visibility",
+        "private",
+        Some(&owners),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::SEE_OTHER);
+    assert_eq!(location(&response), "/?category=adder");
+    for id in [&first, &second] {
+        let s = builds::get(&site.db, id).await.unwrap().unwrap();
+        assert_eq!(s.entry.visibility, Visibility::Private);
+    }
+    let human = builds::get(&site.db, &human).await.unwrap().unwrap();
+    assert_eq!(human.entry.visibility, Visibility::Public);
+
+    let edits: Vec<(String, Uuid, String)> = sqlx::query_as(
+        "SELECT build_id, user_id, changes FROM edit ORDER BY build_id",
+    )
+    .fetch_all(&site.db)
+    .await
+    .unwrap();
+    assert_eq!(edits.len(), 2);
+    for (id, user, changes) in edits {
+        assert!(id == first || id == second);
+        assert_eq!(user, owner.id);
+        let changes: Vec<app::build::Change> =
+            serde_json::from_str(&changes).unwrap();
+        assert_eq!(
+            changes.as_slice(),
+            [app::build::Change {
+                detail: "visibility".to_owned(),
+                from: Some("public".to_owned()),
+                to: Some("private".to_owned()),
+            }]
+        );
+    }
+}
+
+#[tokio::test]
+async fn bulk_edits_check_every_build_before_saving_changes() {
+    let site = Site::start().await;
+    let owner = common::sign_in(&site.db, "1", "steve").await;
+    let other = common::sign_in(&site.db, "2", "alex").await;
+    let first = site.adder(&owner).await;
+    let second = common::store(
+        &site.db,
+        "alpha-cla",
+        Details {
+            category: "adder".to_owned(),
+            ..Details::default()
+        },
+        Some(&other),
+    )
+    .await;
+    let owners = site.session(&owner).await;
+    let ids = [&*first, &*second];
+    let signed_out =
+        bulk_edit(&site, &ids, "visibility", "private", None).await;
+    assert_eq!(signed_out.status(), StatusCode::SEE_OTHER);
+    assert_eq!(location(&signed_out), "/sessions/new");
+    for action in ["visibility", "delete"] {
+        let refused =
+            bulk_edit(&site, &ids, action, "private", Some(&owners)).await;
+        assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+    }
+    let missing =
+        bulk_edit(&site, &[&first, "missing"], "delete", "", Some(&owners))
+            .await;
+    assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+    for id in ids {
+        let s = builds::get(&site.db, id).await.unwrap().unwrap();
+        assert_eq!(s.entry.visibility, Visibility::Public);
+    }
+
+    User::set_role(&site.db, owner.id, Role::Mod).await.unwrap();
+    let response = bulk_edit(&site, &ids, "delete", "", Some(&owners)).await;
+    assert_eq!(response.status(), StatusCode::SEE_OTHER);
+    for id in ids {
+        assert!(builds::get(&site.db, id).await.unwrap().is_none());
+    }
+    let deletions: Vec<(String, Uuid, bool)> =
+        sqlx::query_as("SELECT build_id, user_id, restored FROM deletion")
+            .fetch_all(&site.db)
+            .await
+            .unwrap();
+    assert_eq!(deletions.len(), 2);
+    assert!(deletions.iter().all(|(id, user, restored)| {
+        ids.contains(&id.as_str()) && *user == owner.id && !restored
+    }));
+}
+
+#[tokio::test]
+async fn hidden_builds_can_be_bulk_edited_only_by_uploaders_and_admins() {
+    let site = Site::start().await;
+    let owner = common::sign_in(&site.db, "1", "steve").await;
+    let mod_user = common::sign_in(&site.db, "2", "alex").await;
+    User::set_role(&site.db, mod_user.id, Role::Mod)
+        .await
+        .unwrap();
+    let admin = common::sign_in(&site.db, "3", "herobrine").await;
+    User::set_role(&site.db, admin.id, Role::Admin)
+        .await
+        .unwrap();
+    let owner_cookie = site.session(&owner).await;
+    let mod_cookie = site.session(&mod_user).await;
+    let admin_cookie = site.session(&admin).await;
+    let id = site.adder(&owner).await;
+    for visibility in [Visibility::Unlisted, Visibility::Private] {
+        let response = site
+            .multipart(
+                &format!("/schematics/{id}/edit"),
+                &mod_cookie,
+                &[
+                    ("category", "adder"),
+                    ("orientation", "horz"),
+                    ("visibility", visibility.name()),
+                ],
+            )
+            .await;
+        assert_eq!(response.status(), StatusCode::SEE_OTHER);
+        assert_eq!(location(&response), "/builds");
+        let path = format!("/?visibility={}&status=all", visibility.name());
+        for (cookie, allowed) in [
+            (None, false),
+            (Some(owner_cookie.as_str()), true),
+            (Some(mod_cookie.as_str()), false),
+            (Some(admin_cookie.as_str()), true),
+        ] {
+            let result = site.get(&path, cookie).await.text().await.unwrap();
+            assert_eq!(result.contains(&id), allowed);
+        }
+        let refused =
+            bulk_edit(&site, &[&id], "visibility", "public", Some(&mod_cookie))
+                .await;
+        let expected = if visibility == Visibility::Private {
+            StatusCode::NOT_FOUND
+        } else {
+            StatusCode::FORBIDDEN
+        };
+        assert_eq!(refused.status(), expected);
+        let response = bulk_edit(
+            &site,
+            &[&id],
+            "visibility",
+            "public",
+            Some(&admin_cookie),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::SEE_OTHER);
+    }
+}
+
+#[tokio::test]
+async fn an_upload_restriction_blocks_bulk_publication_of_hidden_builds() {
+    let site = Site::start().await;
+    let owner = common::sign_in(&site.db, "1", "steve").await;
+    let admin = common::sign_in(&site.db, "2", "herobrine").await;
+    User::set_role(&site.db, admin.id, Role::Admin)
+        .await
+        .unwrap();
+    let id = site.adder(&owner).await;
+    assert!(
+        User::set_upload_restriction(
+            &site.db,
+            admin.id,
+            owner.id,
+            Some("Review")
+        )
+        .await
+        .unwrap()
+    );
+    let owners = site.session(&owner).await;
+    let hidden =
+        bulk_edit(&site, &[&id], "visibility", "private", Some(&owners)).await;
+    assert_eq!(hidden.status(), StatusCode::SEE_OTHER);
+    for visibility in ["unlisted", "public"] {
+        let refused =
+            bulk_edit(&site, &[&id], "visibility", visibility, Some(&owners))
+                .await;
+        assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+    }
+    let build = builds::get(&site.db, &id).await.unwrap().unwrap();
+    assert_eq!(build.entry.visibility, Visibility::Private);
 }
 
 /// A deleted build holds no file back: its uploader uploads the same file
@@ -324,14 +945,13 @@ async fn a_deleted_builds_file_is_uploaded_again() {
     assert!(builds::get(&site.db, &old).await.unwrap().is_some());
 }
 
-/// Only an admin sees the moderation log, its link in the sidebar, or
-/// puts back an edit from it; a mod is refused as anyone else is.
+/// Moderators can investigate, but only an admin can undo a logged action.
 #[tokio::test]
-async fn only_an_admin_sees_the_moderation_log() {
+async fn moderators_can_read_the_log_but_only_admins_can_undo() {
     let site = Site::start().await;
     for (id, name, role, allowed) in [
         ("1", "steve", Role::User, false),
-        ("2", "alex", Role::Mod, false),
+        ("2", "alex", Role::Mod, true),
         ("3", "herobrine", Role::Admin, true),
     ] {
         let user = common::sign_in(&site.db, id, name).await;
@@ -347,26 +967,25 @@ async fn only_an_admin_sees_the_moderation_log() {
         assert_eq!(response.status(), wanted, "{name}");
         let home = site.get("/", Some(&cookie)).await.text().await.unwrap();
         assert_eq!(home.contains("href=\"/log\""), allowed, "{name}");
-        if !allowed {
-            let response = site
-                .ask(
-                    reqwest::Method::POST,
-                    "/log/edits/1/revert",
-                    Some(&cookie),
-                )
-                .await;
-            assert_eq!(response.status(), StatusCode::FORBIDDEN, "{name}");
+        if role != Role::Admin {
+            for path in ["/log/edits/1/revert", "/log/deletions/id/restore"] {
+                let response =
+                    site.ask(reqwest::Method::POST, path, Some(&cookie)).await;
+                assert_eq!(response.status(), StatusCode::FORBIDDEN, "{name}");
+            }
         }
     }
 }
 
 #[tokio::test]
-async fn a_private_build_is_unlisted_but_opens_from_its_link() {
+async fn an_unlisted_build_opens_from_its_link_and_its_uploaders_profile() {
     let site = Site::start().await;
     let owner = common::sign_in(&site.db, "1", "steve").await;
     let other = common::sign_in(&site.db, "2", "alex").await;
     let id = site.adder(&owner).await;
-    builds::set_public(&site.db, &id, false).await.unwrap();
+    builds::set_visibility(&site.db, &id, Visibility::Unlisted)
+        .await
+        .unwrap();
     let link = format!("href=\"/schematics/{id}");
 
     let others = site.session(&other).await;
@@ -392,8 +1011,68 @@ async fn a_private_build_is_unlisted_but_opens_from_its_link() {
     }
 
     let owners = site.session(&owner).await;
-    let listing = site.get("/builds", Some(&owners)).await;
+    let listing = site.get("/users/steve?show=unlisted", Some(&owners)).await;
     assert!(listing.text().await.unwrap().contains(&link));
+}
+
+#[tokio::test]
+async fn private_build_pages_and_files_require_the_uploader_or_an_admin() {
+    let site = Site::start().await;
+    let owner = common::sign_in(&site.db, "1", "steve").await;
+    let moderator = common::sign_in(&site.db, "2", "mod").await;
+    let admin = common::sign_in(&site.db, "3", "admin").await;
+    User::set_role(&site.db, moderator.id, Role::Mod)
+        .await
+        .unwrap();
+    User::set_role(&site.db, admin.id, Role::Admin)
+        .await
+        .unwrap();
+    let id = site.adder(&owner).await;
+    second_version(&site.db, &id).await;
+    builds::set_visibility(&site.db, &id, Visibility::Private)
+        .await
+        .unwrap();
+    let moderators = site.session(&moderator).await;
+    let admins = site.session(&admin).await;
+    let owners = site.session(&owner).await;
+    let path = format!("/schematics/{id}");
+    for suffix in [
+        "",
+        "/thumbnail.webp",
+        "/download?preview=yes",
+        "/diff",
+        "/diff/before?preview=yes",
+        "/trace/glitch",
+        "/simulation",
+    ] {
+        let path = format!("{path}{suffix}");
+        for cookie in [None, Some(moderators.as_str())] {
+            let response = site.get(&path, cookie).await;
+            assert_eq!(response.status(), StatusCode::NOT_FOUND, "{path}");
+        }
+    }
+    for suffix in ["/download", "/versions/1/download", "/edit"] {
+        let response = site
+            .get(&format!("{path}{suffix}"), Some(&moderators))
+            .await;
+        assert_eq!(response.status(), StatusCode::NOT_FOUND, "{suffix}");
+    }
+    for cookie in [&admins, &owners] {
+        let response = site.get(&path, Some(cookie)).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response.headers()[header::CACHE_CONTROL],
+            "private, no-store"
+        );
+    }
+    assert_eq!(
+        site.delete(&id, &moderators).await.status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        site.delete(&id, &admins).await.status(),
+        StatusCode::SEE_OTHER
+    );
 }
 
 /// Gives build `id` a second version, one of its solid blocks glass, and
@@ -647,4 +1326,38 @@ async fn a_mod_merges_a_build_into_the_one_it_fixes() {
         versions[0].note
     );
     assert!(builds::get(&site.db, &from).await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn hiding_a_build_removes_its_history_from_other_moderators_logs() {
+    let site = Site::start().await;
+    let owner = common::sign_in(&site.db, "501", "builder").await;
+    let moderator = common::sign_in(&site.db, "502", "alex").await;
+    let admin = common::sign_in(&site.db, "503", "admin").await;
+    User::set_role(&site.db, moderator.id, Role::Mod)
+        .await
+        .unwrap();
+    User::set_role(&site.db, admin.id, Role::Admin)
+        .await
+        .unwrap();
+    let mods = site.session(&moderator).await;
+    let admins = site.session(&admin).await;
+    let id = site.adder(&owner).await;
+    for visibility in Visibility::ALL {
+        builds::set_visibility(&site.db, &id, visibility)
+            .await
+            .unwrap();
+        for (cookie, allowed) in
+            [(&mods, visibility == Visibility::Public), (&admins, true)]
+        {
+            let log = site
+                .get("/log?show=uploads", Some(cookie))
+                .await
+                .text()
+                .await
+                .unwrap();
+            assert_eq!(log.contains(&id), allowed, "{visibility:?}");
+            assert_eq!(log.contains("Find uploads"), allowed);
+        }
+    }
 }

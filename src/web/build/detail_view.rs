@@ -110,9 +110,7 @@ pub fn schematic_page(viewer: Option<&User>, page: &BuildPage) -> Markup {
             div class="mb-6 flex flex-wrap items-start justify-between gap-4" {
                 div class="flex flex-wrap items-center gap-x-4 gap-y-2" {
                     h1 class=(PAGE_TITLE) { (name) }
-                    @if !s.entry.public {
-                        (summary::private_badge())
-                    }
+                    (summary::visibility_badge(s.entry.visibility))
                     (build_banner(s, simulating))
                 }
                 // On a phone, under the title, the download as wide as the

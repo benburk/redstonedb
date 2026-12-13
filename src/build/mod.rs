@@ -20,7 +20,7 @@ mod tests;
 pub use changes::{Change, Restorable, changed, revertible};
 pub use credits::{Credits, mention, mentions, valid_player_name};
 pub use details::{Details, Ready};
-pub use entry::Entry;
+pub use entry::{Entry, Visibility};
 pub use file::File;
 pub use name::file_stem;
 pub use prepared::{FileFacts, Prepared};

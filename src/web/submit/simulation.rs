@@ -176,8 +176,9 @@ fn upload_file(
     user: Option<&User>,
     body: &[u8],
 ) -> Result<(Pairs, Vec<u8>), AppError> {
-    if user.is_none() {
-        return Err(AppError::Forbidden);
+    let user = user.ok_or(AppError::Forbidden)?;
+    if !user.can_upload() {
+        return Err(AppError::UploadRestricted);
     }
     let pairs = form::pairs(body);
     let data = Some(form::first(&pairs, "data"))
@@ -193,7 +194,7 @@ async fn stored_file(
     user: Option<&User>,
     id: &str,
 ) -> Result<(Build, Vec<u8>), AppError> {
-    let s = builds::get(&state.db, id)
+    let s = builds::get_viewable(&state.db, id, user)
         .await?
         .ok_or(AppError::NotFound)?;
     if !user.is_some_and(|user| user.may_edit(&s)) {

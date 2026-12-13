@@ -31,8 +31,8 @@ pub async fn store(
     imported_by: Option<&str>,
     id: Option<&str>,
 ) -> Result<Result<String, String>, sqlx::Error> {
-    if let Some((id, _)) = versions::holder(db, &prepared.sha256).await? {
-        return Ok(Err(format!("File already on the site, as {}", &id[..8])));
+    if versions::holder(db, &prepared.sha256).await?.is_some() {
+        return Ok(Err("File already on the site".to_owned()));
     }
     let new = New {
         ready,

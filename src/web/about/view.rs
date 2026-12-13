@@ -45,17 +45,25 @@ pub fn about(viewer: Option<&User>) -> Markup {
                     "description, and an uploader can't enter incorrect information. Even an adder's "
                     "design, like ripple carry or carry lookahead, is read from the circuit."
                 }
+                h2 id="upload-rules" class={ (SECTION_TITLE) " mb-2" } { "Upload rules" }
+                ul class="mb-4 flex list-disc flex-col gap-1 pl-5" {
+                    li { "Test the build in Minecraft and describe what it does, including any known limits. Credit the people who designed it." }
+                    li { "If you used AI, a generator or a synthesis tool, name it in the description and explain what you designed or improved." }
+                    li { "Raw generated output, untested variations and batches of near-identical builds are not allowed. Pick the best example and use new versions for fixes." }
+                    li { "Moderators may hide or remove builds that break these rules and disable further uploads from the account." }
+                }
                 p class="mb-2" { "A few other things:" }
                 ul class="mb-4 flex list-disc flex-col gap-1 pl-5" {
                     li { "Builds RedstoneDB can't verify still go in their category, as built, with the specs their uploader gives: untested when their inputs and outputs don't fit its test, failing when they give wrong outputs. They're hidden until you tick Show failing and untested, and never rank." }
                     li { "Builds of types RedstoneDB can't test yet are still archived, as built, under Other." }
                     li { "Every build shows in your own block theme, and you can send any of them straight to your Schemati." }
                     li { "Builds show in the site's colours or your theme: switch between Default and your theme on any build's page. The upload page shows what the site will keep beside the file you sent, and the file you sent is archived with each version." }
-                    li { "Uploading a new version keeps the old ones, so a build's history stays downloadable. Compare any two in 3D, with what changed in colour, and its uploader or a mod can restore an older one." }
+                    li { "Uploading a new version keeps the old ones, so a build's history stays downloadable. Compare any two in 3D, with what changed in colour, and its uploader or an admin can restore an older one. Moderators can restore versions of public builds." }
                     li { "Tags RedstoneDB finds itself, like an adder's design, its orientation, carry in, or stackable, are teal. Tags people add are other colours. Each category's page filters by its tags." }
-                    li { "Untick Public on upload and a build is yours alone. Star any build to keep it under Favourites on your profile." }
+                    li { "Public builds appear in searches. Unlisted builds open for anyone with the link. Private builds open only for their uploader and admins." }
                     li { "Write " code { "@name" } " in a description to link a player. They're listed on that player's page." }
                     li { "Search understands shorthand like " code { "8b" } ", " code { "3t" } ", " code { "torchless" } ", and " code { "version:1.12" } "." }
+                    li { "Use " code { "uploader:alex" } " to find one account’s uploads or " code { r#"description:"carry lookahead""# } " to search only descriptions. Combine both to narrow the list before selecting builds." }
                 }
                 p class="mb-4" {
                     a href="/about/recognized" { "How builds are recognized" } " covers what a build needs to be tested."

@@ -27,11 +27,11 @@ use crate::{
     web::{
         self,
         app_state::AppState,
-        build::diff_view,
+        build::{detail::visibility_headers, diff_view},
         error::AppError,
         extractors::{
             client_ip::ClientIp,
-            session::{Moderator, SignedIn},
+            session::{Moderator, SignedIn, Uploader},
         },
         href,
     },
@@ -45,7 +45,7 @@ pub async fn download(
     State(state): State<AppState>,
     SignedIn(user): SignedIn,
 ) -> Result<Response, AppError> {
-    let s = builds::get(&state.db, &id)
+    let s = builds::get_viewable(&state.db, &id, Some(&user))
         .await?
         .ok_or(AppError::NotFound)?;
     let data = versions::data(&state.db, &id, number)
@@ -61,7 +61,7 @@ pub async fn download(
     )
     .await?;
     let filename = s.filename().replace(".schem", &format!("_v{number}.schem"));
-    Ok(web::attachment(&filename, data))
+    Ok(visibility_headers(&s, web::attachment(&filename, data)))
 }
 
 /// Restores build `id`'s version `number`, by its uploader or a mod: a new
@@ -70,11 +70,13 @@ pub async fn download(
 pub async fn restore(
     Path((id, number)): Path<(String, i64)>,
     State(state): State<AppState>,
-    SignedIn(user): SignedIn,
+    Uploader(user): Uploader,
     ClientIp(ip): ClientIp,
 ) -> Result<Response, AppError> {
     let db = &state.db;
-    let s = builds::get(db, &id).await?.ok_or(AppError::NotFound)?;
+    let s = builds::get_viewable(db, &id, Some(&user))
+        .await?
+        .ok_or(AppError::NotFound)?;
     if !user.may_restore(&s) {
         return Err(AppError::Forbidden);
     }
@@ -126,6 +128,9 @@ pub async fn merge(
     Moderator(by): Moderator,
     axum::Form(merging): axum::Form<Merging>,
 ) -> Result<Response, AppError> {
+    if !by.can_upload() {
+        return Err(AppError::UploadRestricted);
+    }
     let db = &state.db;
     let into = merging
         .into
@@ -135,10 +140,15 @@ pub async fn merge(
         .ok_or_else(|| {
             AppError::BadRequest("Missing build link or id".to_owned())
         })?;
-    let from = builds::get(db, &id).await?.ok_or(AppError::NotFound)?;
-    let Some(into) = builds::get(db, &into).await? else {
+    let from = builds::get_viewable(db, &id, Some(&by))
+        .await?
+        .ok_or(AppError::NotFound)?;
+    let Some(into) = builds::get_viewable(db, &into, Some(&by)).await? else {
         return Err(AppError::BadRequest("No build at that link".to_owned()));
     };
+    if !by.may_delete(&from) || !by.may_edit(&into) {
+        return Err(AppError::Forbidden);
+    }
     let note = match merging.note.trim() {
         "" => format!("Merged from {}, {}", from.name(), &from.id[..8]),
         note => note.to_owned(),
@@ -247,11 +257,14 @@ pub async fn diff_page(
     Query(between): Query<Between>,
 ) -> Result<Response, AppError> {
     let db = &state.db;
-    let s = builds::get(db, &id).await?.ok_or(AppError::NotFound)?;
+    let s = builds::get_viewable(db, &id, viewer.as_ref())
+        .await?
+        .ok_or(AppError::NotFound)?;
     let versions = versions::list(db, &id).await?;
     let (from, to) = between.pick(&versions).ok_or(AppError::NotFound)?;
     let counts = changes(db, &id, from, to).await?;
-    Ok(
+    Ok(visibility_headers(
+        &s,
         diff_view::diff_page(
             viewer.as_ref(),
             &s,
@@ -260,7 +273,7 @@ pub async fn diff_page(
             counts,
         )
         .into_response(),
-    )
+    ))
 }
 
 /// One side of a diff, `before` or `after`, as a file: for the viewer to
@@ -278,7 +291,9 @@ pub async fn diff_file(
     if !preview && viewer.is_none() {
         return Err(AppError::SignedOut);
     }
-    let s = builds::get(db, &id).await?.ok_or(AppError::NotFound)?;
+    let s = builds::get_viewable(db, &id, viewer.as_ref())
+        .await?
+        .ok_or(AppError::NotFound)?;
     let versions = versions::list(db, &id).await?;
     let (from, to) = between.pick(&versions).ok_or(AppError::NotFound)?;
     let (old, new) = files(db, &id, from, to).await?;
@@ -290,7 +305,7 @@ pub async fn diff_file(
     };
     if preview {
         let data = schem::for_viewer(&data).unwrap_or(data);
-        return Ok(web::attachment("diff.schem", data));
+        return Ok(visibility_headers(&s, web::attachment("diff.schem", data)));
     }
     let data = schem::dust::complete(&data)?;
     if let (Some(user), true) = (&viewer, method == Method::GET) {
@@ -305,5 +320,5 @@ pub async fn diff_file(
     }
     let stem = s.filename().trim_end_matches(".schem").to_owned();
     let filename = format!("{stem}_v{from}_to_v{to}_{side}.schem");
-    Ok(web::attachment(&filename, data))
+    Ok(visibility_headers(&s, web::attachment(&filename, data)))
 }

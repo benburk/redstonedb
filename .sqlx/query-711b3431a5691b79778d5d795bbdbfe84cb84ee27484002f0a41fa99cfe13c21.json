@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE build SET category = ?, name = ?, built_on = ?,\n                description = ?, at_least = ?, unverified = NULL,\n                unverified_wrong = 0, visibility = coalesce(?, visibility),\n                edited_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')\n             WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 7
+    },
+    "nullable": []
+  },
+  "hash": "711b3431a5691b79778d5d795bbdbfe84cb84ee27484002f0a41fa99cfe13c21"
+}

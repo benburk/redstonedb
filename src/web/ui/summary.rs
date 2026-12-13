@@ -4,7 +4,7 @@
 use maud::{Markup, html};
 
 use crate::{
-    build::{Build, tag::Tag},
+    build::{Build, Visibility, tag::Tag},
     web::{
         href,
         ui::{
@@ -73,11 +73,19 @@ pub(crate) fn badge(tag: &Tag, s: &Build) -> Markup {
     }
 }
 
-/// The mark of a build only its uploader sees.
-pub(crate) fn private_badge() -> Markup {
+/// The mark of a build hidden from public listings.
+pub(crate) fn visibility_badge(visibility: Visibility) -> Markup {
+    let title = match visibility {
+        Visibility::Public => return html! {},
+        Visibility::Unlisted => "Anyone with the link can open it",
+        Visibility::Private => "Only the uploader and admins can open it",
+    };
     html! {
-        span class="badge badge-author" title="Only you can see it" {
-            (icons::icon(icons::LOCK, "size-3")) "Private"
+        span class="badge badge-author" title=(title) {
+            @if visibility == Visibility::Private {
+                (icons::icon(icons::LOCK, "size-3"))
+            }
+            (visibility.label())
         }
     }
 }

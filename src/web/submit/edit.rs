@@ -11,7 +11,7 @@ use sqlx::SqlitePool;
 
 use crate::{
     account::User,
-    build::{self, Build, Prepared},
+    build::{self, Build, Prepared, Ready, Visibility},
     category::{self, Category},
     ingest::{
         details, jobs, prepare, publish, results, similar,
@@ -25,7 +25,10 @@ use crate::{
     web::{
         app_state::AppState,
         error::AppError,
-        extractors::{client_ip::ClientIp, session::SignedIn},
+        extractors::{
+            client_ip::ClientIp,
+            session::{SignedIn, Uploader},
+        },
         href,
         submit::{
             analysis,
@@ -55,7 +58,9 @@ pub(in crate::web) async fn editable(
     user: &User,
     id: &str,
 ) -> Result<Build, AppError> {
-    let s = builds::get(db, id).await?.ok_or(AppError::NotFound)?;
+    let s = builds::get_viewable(db, id, Some(user))
+        .await?
+        .ok_or(AppError::NotFound)?;
     if user.may_edit(&s) {
         Ok(s)
     } else {
@@ -89,6 +94,9 @@ pub async fn save(
     let note: String = posted.get("note").trim().chars().take(500).collect();
     // A new version, when the page carried one, is checked again first.
     let sent = (posted.get("data"), posted.get("original"));
+    if !user.can_upload() && (posted.choosing() || !sent.0.is_empty()) {
+        return Err(AppError::UploadRestricted);
+    }
     let checked = match attached(db, &s, sent).await {
         Ok(checked) => checked,
         Err(message) => {
@@ -135,46 +143,89 @@ pub async fn save(
         ))
         .into_response());
     }
-    let (kept, refused) =
-        save_details(db, &user, &s, &form, checked.as_ref()).await?;
-    if let Some(message) = refused {
-        let view = EditView {
-            sent: Some(&form),
-            new_file: checked.as_ref().map(|checked| NewFile {
-                checked,
-                note: &note,
-            }),
-            reply: Reply::NotSaved(&message),
+    let (ready, kept) =
+        match check_edit(db, &user, &s, &form, checked.as_ref()).await? {
+            Ok(edit) => edit,
+            Err(message) => {
+                let view = EditView {
+                    sent: Some(&form),
+                    new_file: checked.as_ref().map(|checked| NewFile {
+                        checked,
+                        note: &note,
+                    }),
+                    reply: Reply::NotSaved(&message),
+                };
+                return show_edit(db, &user, &s, view).await;
+            }
         };
-        return show_edit(db, &user, &s, view).await;
-    }
     let new_prepared = kept.as_ref().or(checked.as_ref().map(|c| &c.prepared));
-    if form.public != s.entry.public {
-        builds::set_public(db, &id, form.public).await?;
-    }
-    // What the edit changed, before a new version changes what its file
-    // sets.
-    if let Some(after) = builds::get(db, &id).await? {
-        let changed = build::changed(&s, &after);
-        activity::log_edit(db, &id, user.id, &changed).await?;
-    }
-    if let Some(prepared) = new_prepared {
-        let how = Replacing::NextVersion {
-            added_by: Some(user.id),
-            added_from: ip.as_deref(),
-            note: Some(note.as_str()).filter(|note| !note.is_empty()),
-            restores: None,
-        };
-        let added = versions::replace(db, &id, prepared, how).await?;
-        if let Some(checked) = &checked {
-            versions::set_uploaded(db, &id, added, &checked.uploaded).await?;
-        }
+    let how = Replacing::NextVersion {
+        added_by: Some(user.id),
+        added_from: ip.as_deref(),
+        note: Some(note.as_str()).filter(|note| !note.is_empty()),
+        restores: None,
+    };
+    let version = new_prepared.map(|prepared| (prepared, how));
+    let added = store_edit(db, &user, &s, &ready, version).await?;
+    if let (Some(added), Some(checked)) = (added, &checked) {
+        versions::set_uploaded(db, &id, added, &checked.uploaded).await?;
         tracing::info!(id, by = user.username, ip, "new version");
     }
     // A new file, category, or width may call for a test, or another.
     jobs::complete_soon(db, &id);
     similar::refresh_soon(db);
+    // Someone hiding another account's build loses access to it.
+    if ready
+        .details
+        .visibility
+        .is_some_and(|v| v != Visibility::Public)
+        && !user.manages_hidden(&s)
+    {
+        return Ok(Redirect::to("/builds").into_response());
+    }
     Ok(Redirect::to(&href::build(&id)).into_response())
+}
+
+/// Stores an edit with its audit entry and any new version. A refused
+/// version rolls back the whole edit.
+async fn store_edit(
+    db: &SqlitePool,
+    user: &User,
+    s: &Build,
+    ready: &Ready,
+    version: Option<(&Prepared, Replacing<'_>)>,
+) -> Result<Option<i64>, AppError> {
+    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
+    let user = User::get_by_id(&mut *tx, user.id)
+        .await?
+        .ok_or(AppError::SignedOut)?;
+    let current = builds::get_in(&mut tx, &s.id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    if !user.may_edit(&current) {
+        return Err(AppError::Forbidden);
+    }
+    if ready
+        .details
+        .visibility
+        .is_some_and(|v| !user.may_set_visibility(&current, v))
+    {
+        return Err(AppError::UploadRestricted);
+    }
+    builds::set_details_in(&mut tx, &s.id, ready).await?;
+    // Log just the details changed, before the new file changes its facts.
+    if let Some(after) = builds::get_in(&mut tx, &s.id).await? {
+        let changed = build::changed(&current, &after);
+        activity::log_edit(&mut *tx, &s.id, user.id, &changed).await?;
+    }
+    let added = match version {
+        Some((prepared, how)) => {
+            Some(versions::replace_in(&mut tx, &s.id, prepared, how).await?)
+        }
+        None => None,
+    };
+    tx.commit().await?;
+    Ok(added)
 }
 
 /// `file`, newly chosen on build `s`'s edit page, checked as its next
@@ -213,7 +264,7 @@ fn sent<'a>(pairs: &'a [(String, String)], key: &str) -> &'a str {
 pub async fn checked(
     Path((id, check)): Path<(String, String)>,
     State(state): State<AppState>,
-    SignedIn(user): SignedIn,
+    Uploader(user): Uploader,
 ) -> Result<Response, AppError> {
     let db = &state.db;
     let s = editable(db, &user, &id).await?;
@@ -268,7 +319,7 @@ pub async fn checked(
 pub async fn check_progress(
     Path((id, check)): Path<(String, String)>,
     State(state): State<AppState>,
-    SignedIn(user): SignedIn,
+    Uploader(user): Uploader,
 ) -> Result<Response, AppError> {
     let running = check
         .parse()
@@ -311,19 +362,18 @@ async fn attached(
     Ok(Some(checked))
 }
 
-/// Checks and stores `user`'s edit of build `s`, with the new version
-/// `checked` when one waits: the file it is kept as, when that differs
-/// from the one checked, and why the edit was refused, if it was.
-async fn save_details(
+/// Checks an edit with any waiting version, and prepares the file as it
+/// should be kept when it differs from the one checked.
+async fn check_edit(
     db: &SqlitePool,
     user: &User,
     s: &Build,
     form: &Form,
     checked: Option<&Checked>,
-) -> Result<(Option<Prepared>, Option<String>), AppError> {
+) -> Result<Result<(Ready, Option<Prepared>), String>, AppError> {
     if checked.is_some_and(|c| !c.refusals.is_empty()) {
         let why = "New version can't replace the build";
-        return Ok((None, Some(why.to_owned())));
+        return Ok(Err(why.to_owned()));
     }
     let kept = match checked {
         Some(checked) => {
@@ -332,8 +382,9 @@ async fn save_details(
         None => None,
     };
     let new = kept.as_ref().or(checked.map(|c| &c.prepared));
-    let refused = saved(db, user, s, form, new).await?.err();
-    Ok((kept, refused))
+    Ok(ready_details(db, user, s, form, new)
+        .await?
+        .map(|ready| (ready, kept)))
 }
 
 /// The file a new version, `prepared`, of build `s` is kept as, when that
@@ -368,20 +419,25 @@ async fn version_kept(
     Ok(None)
 }
 
-/// Checks and stores `user`'s edit of build `s`, or says why it was
-/// refused. A new version's file, `new`, is what the stacking must fit,
-/// when there is one.
-async fn saved(
+/// Checks the edited details. A waiting new version is what the stacking
+/// must fit.
+async fn ready_details(
     db: &SqlitePool,
     user: &User,
     s: &Build,
     form: &Form,
     new: Option<&Prepared>,
-) -> Result<Result<(), String>, AppError> {
+) -> Result<Result<Ready, String>, AppError> {
     let mut given = match form.parse() {
         Ok(given) => given,
         Err(message) => return Ok(Err(message)),
     };
+    if given
+        .visibility
+        .is_some_and(|v| !user.may_set_visibility(s, v))
+    {
+        return Err(AppError::UploadRestricted);
+    }
     let categories = Category::all();
     let same = Category::name_of(&categories, &form.category) == s.category;
     // Its details saved alone, under its category, leave it as verified as
@@ -405,10 +461,7 @@ async fn saved(
                     .is_some_and(|report| report.passed()),
         }
     };
-    match details::check(db, given, build, user.can_create_tags()).await? {
-        Ok(ready) => Ok(Ok(builds::set_details(db, &s.id, &ready).await?)),
-        Err(message) => Ok(Err(message)),
-    }
+    Ok(details::check(db, given, build, user.can_create_tags()).await?)
 }
 
 /// A new version waiting on the edit page, to save with the details.
@@ -480,7 +533,7 @@ pub(in crate::web) async fn show_edit(
 pub async fn new_version(
     Path(id): Path<String>,
     State(state): State<AppState>,
-    SignedIn(user): SignedIn,
+    Uploader(user): Uploader,
 ) -> Result<Response, AppError> {
     let s = editable(&state.db, &user, &id).await?;
     let view = EditView {

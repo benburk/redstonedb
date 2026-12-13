@@ -17,7 +17,7 @@ use crate::{
         ui::{
             icons::{self, icon},
             person::name_links,
-            summary::{badge, latency, private_badge, size, volume},
+            summary::{badge, latency, size, visibility_badge, volume},
             text,
         },
     },
@@ -79,6 +79,16 @@ pub(crate) fn thumbnail_src(s: &Build, palette: Option<&str>) -> String {
 /// Build `s` as a card, with `note` under its tags, pictured in the
 /// viewer's palette, with a star when they have favourited it.
 pub(crate) fn card(s: &Build, note: &Markup, viewing: &Viewing) -> Markup {
+    card_with_control(s, note, viewing, &html! {})
+}
+
+/// A card with an extra control before its title's link.
+pub(crate) fn card_with_control(
+    s: &Build,
+    note: &Markup,
+    viewing: &Viewing,
+    control: &Markup,
+) -> Markup {
     html! {
                 // The title's link covers the whole card; the tag and name
                 // links sit above it.
@@ -86,6 +96,7 @@ pub(crate) fn card(s: &Build, note: &Markup, viewing: &Viewing) -> Markup {
                     img src=(thumbnail_src(s, viewing.palette.as_deref()))
                         alt="" loading="lazy" decoding="async" width="640" height="480"
                         class="aspect-[4/3] w-full border-b border-line bg-sidebar object-contain";
+                    (control)
                     @if viewing.signed_in {
                         (card_star(&s.id, viewing.favorites.contains(&s.id)))
                     }
@@ -168,11 +179,12 @@ pub fn card_star(id: &str, favorited: bool) -> Markup {
 /// first, so a failing build stands out to be fixed or removed.
 pub(crate) fn badges(s: &Build, class: &str) -> Markup {
     let tags = on_card(s);
+    let hidden = s.entry.visibility != crate::build::Visibility::Public;
     html! {
-        @if !tags.is_empty() || !s.entry.public {
+        @if !tags.is_empty() || hidden {
             ul class={ "flex flex-wrap gap-1.5 " (class) } aria-label="Tags" {
-                @if !s.entry.public {
-                    li { (private_badge()) }
+                @if hidden {
+                    li { (visibility_badge(s.entry.visibility)) }
                 }
                 @for tag in &tags {
                     li { (badge(tag, s)) }

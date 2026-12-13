@@ -26,6 +26,10 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/users/{username}", get(profile::profile))
         .route("/users/{username}/role", post(users::set_role))
         .route(
+            "/users/{id}/upload-restriction",
+            post(users::set_upload_restriction),
+        )
+        .route(
             "/users/{username}/minecraft/name",
             post(users::name_minecraft),
         )

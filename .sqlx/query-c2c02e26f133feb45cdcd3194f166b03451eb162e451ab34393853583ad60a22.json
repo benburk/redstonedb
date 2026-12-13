@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT build_id as \"id!\", data as \"data!\" FROM current_file",
+  "query": "SELECT file.build_id as \"id!\", file.data as \"data!\"\n         FROM current_file AS file JOIN build ON build.id = file.build_id\n         WHERE build.visibility = 'public' AND build.deleted_at IS NULL",
   "describe": {
     "columns": [
       {
@@ -22,5 +22,5 @@
       false
     ]
   },
-  "hash": "427a4d932316a82e447ef6233df2e764e20bbb161947b328e510c27779a83ea5"
+  "hash": "c2c02e26f133feb45cdcd3194f166b03451eb162e451ab34393853583ad60a22"
 }

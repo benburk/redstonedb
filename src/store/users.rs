@@ -17,6 +17,7 @@ struct Row {
     display_name: Option<String>,
     avatar: Option<String>,
     role: String,
+    upload_restriction: Option<String>,
     minecraft_name: Option<String>,
     minecraft_verified: bool,
     minecraft_uuid: Option<String>,
@@ -32,6 +33,7 @@ impl From<Row> for User {
             display_name: row.display_name,
             avatar: row.avatar,
             role: Role::parse(&row.role).unwrap_or(Role::User),
+            upload_restriction: row.upload_restriction,
             minecraft_name: row.minecraft_name,
             minecraft_verified: row.minecraft_verified,
             minecraft_uuid: row.minecraft_uuid,
@@ -50,7 +52,7 @@ impl User {
             r#"SELECT id as "id: Uuid", discord_id, username, display_name,
                 avatar, role, minecraft_name,
                 minecraft_verified as "minecraft_verified: bool", minecraft_uuid,
-                created_at
+                created_at, upload_restriction
              FROM user WHERE id = ?"#,
             id
         )
@@ -68,7 +70,7 @@ impl User {
             r#"SELECT id as "id: Uuid", discord_id, username, display_name,
                 avatar, role, minecraft_name,
                 minecraft_verified as "minecraft_verified: bool", minecraft_uuid,
-                created_at
+                created_at, upload_restriction
              FROM user WHERE username = ?"#,
             username
         )
@@ -86,7 +88,7 @@ impl User {
             r#"SELECT id as "id: Uuid", discord_id, username, display_name,
                 avatar, role, minecraft_name,
                 minecraft_verified as "minecraft_verified: bool", minecraft_uuid,
-                created_at
+                created_at, upload_restriction
              FROM user WHERE id <> ?
              ORDER BY role = 'user', role = 'mod', username"#,
             REDSTONEDB
@@ -134,7 +136,7 @@ impl User {
             r#"SELECT id as "id: Uuid", discord_id, username, display_name,
                 avatar, role, minecraft_name,
                 minecraft_verified as "minecraft_verified: bool", minecraft_uuid,
-                created_at
+                created_at, upload_restriction
              FROM user WHERE discord_id = ?"#,
             profile.id
         )
@@ -216,6 +218,44 @@ impl User {
             .execute(db)
             .await?;
         Ok(())
+    }
+
+    /// Applies or lifts an upload restriction with its audit entry. Returns
+    /// false if the actor no longer outranks the target.
+    pub async fn set_upload_restriction(
+        db: &SqlitePool,
+        actor: Uuid,
+        id: Uuid,
+        reason: Option<&str>,
+    ) -> Result<bool, sqlx::Error> {
+        let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
+        let Some(by) = Self::get_by_id(&mut *tx, actor).await? else {
+            return Ok(false);
+        };
+        let Some(account) = Self::get_by_id(&mut *tx, id).await? else {
+            return Ok(false);
+        };
+        if !by.may_restrict_uploads(&account) {
+            return Ok(false);
+        }
+        if account.upload_restriction.is_some() != reason.is_some() {
+            sqlx::query("UPDATE user SET upload_restriction = ? WHERE id = ?")
+                .bind(reason)
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query(
+                "INSERT INTO upload_restriction_event (actor_id, account_id, reason)
+                 VALUES (?, ?, ?)",
+            )
+            .bind(actor)
+            .bind(id)
+            .bind(reason)
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(true)
     }
 
     /// The Schemati session the account last gave, if any.

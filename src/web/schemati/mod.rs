@@ -160,6 +160,9 @@ pub async fn picker(
     Fixi(fixi): Fixi,
     Query(Picking { offered }): Query<Picking>,
 ) -> Result<Response, AppError> {
+    if offered != Offered::Similar && !user.can_upload() {
+        return Err(AppError::UploadRestricted);
+    }
     if !fixi {
         return Ok(Redirect::to("/upload").into_response());
     }
@@ -354,6 +357,9 @@ pub async fn send(
     Fixi(fixi): Fixi,
     RawForm(form): RawForm,
 ) -> Result<Response, AppError> {
+    let s = builds::get_viewable(&state.db, &id, Some(&user))
+        .await?
+        .ok_or(AppError::NotFound)?;
     let unread = |err: serde_urlencoded::de::Error| {
         AppError::BadRequest(format!("Form can't be read: {err}"))
     };
@@ -366,14 +372,9 @@ pub async fn send(
             let theme =
                 crate::store::users::palette(&state.db, user.id).await?;
             let palette = asked.palette(fields, theme)?;
-            let (filename, data) = download::export(
-                &state.db,
-                &id,
-                &asked,
-                true,
-                palette.as_ref(),
-            )
-            .await?;
+            let (filename, data) =
+                download::export(&state.db, &s, &asked, true, palette.as_ref())
+                    .await?;
             let name = schemati::file_name(&filename);
             let saved = connected.save(&name, data).await.map_err(sentence);
             if saved.is_ok() {

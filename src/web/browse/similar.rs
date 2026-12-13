@@ -10,7 +10,7 @@ use serde::Deserialize;
 
 use crate::{
     account::User,
-    build::Build,
+    build::{Build, Visibility},
     ingest::similar,
     schem::Blocks,
     store::builds,
@@ -60,7 +60,6 @@ fn shown_at(file: &str, found: &str) -> String {
 /// out.
 async fn shown(
     state: &AppState,
-    viewer: Option<&User>,
     found: &str,
 ) -> Result<Vec<(Build, u32)>, sqlx::Error> {
     let ranked: Vec<(String, u32)> = found
@@ -74,7 +73,7 @@ async fn shown(
             (plain && permille <= 1000).then(|| (id.to_owned(), permille))
         })
         .collect();
-    builds(&state.db, &ranked, viewer).await
+    builds(&state.db, &ranked).await
 }
 
 /// The builds `ranked` names, each with how alike it is, in its order;
@@ -82,13 +81,12 @@ async fn shown(
 pub(crate) async fn builds(
     db: &sqlx::SqlitePool,
     ranked: &[(String, u32)],
-    viewer: Option<&User>,
 ) -> Result<Vec<(Build, u32)>, sqlx::Error> {
     let ids: Vec<&str> = ranked.iter().map(|(id, _)| id.as_str()).collect();
     let builds = builds::get_many(db, &ids).await?;
     Ok(builds
         .into_iter()
-        .filter(|s| crate::account::lists(viewer, s))
+        .filter(|s| s.entry.visibility == Visibility::Public)
         .filter_map(|s| {
             let (_, permille) = ranked.iter().find(|(id, _)| *id == s.id)?;
             Some((s, *permille))
@@ -130,7 +128,7 @@ pub(crate) async fn shown_page(
     file: &str,
     found: &str,
 ) -> Result<Response, AppError> {
-    let builds = shown(state, viewer, found).await?;
+    let builds = shown(state, found).await?;
     let file = if file.is_empty() { "the file" } else { file };
     let found = Found {
         file,
@@ -176,7 +174,7 @@ pub async fn search(
     if !fixi {
         return Ok(Redirect::to(&at).into_response());
     }
-    let builds = builds(&state.db, &ranked, user).await?;
+    let builds = builds(&state.db, &ranked).await?;
     let found = Found {
         file: &name,
         builds: &builds,

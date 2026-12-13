@@ -197,7 +197,11 @@ pub fn details_page(user: &User, page: &DetailsPage) -> Markup {
                     }
                 }
                 (checks(page))
-                (file_chooser(page))
+                @if user.can_upload() {
+                    (file_chooser(page))
+                } @else {
+                    p class="text-muted" { a href="/upload" { "Uploads are restricted for your account." } }
+                }
                 (details_form(user, page))
             };
             @match &uploaded {

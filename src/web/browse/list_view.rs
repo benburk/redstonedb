@@ -8,7 +8,7 @@ use crate::{
     APP_NAME,
     account::User,
     build::{
-        Build,
+        Build, Visibility,
         tag::{self, Tag},
     },
     category::{Design, FlagGroup, Kind, Measure, Section},
@@ -16,10 +16,10 @@ use crate::{
     screen::{Choice, Field, Picks, Row},
     search::Term,
     web::{
-        browse::query::HomeQuery,
+        browse::{query::HomeQuery, selection_view},
         ui::{
             PAGE_TITLE, SWITCH, SWITCHES, TOGGLE, Tab, Tone,
-            cards::{Viewing, cards},
+            cards::Viewing,
             category_tabs,
             icons::{self, icon},
             layout::base,
@@ -55,6 +55,7 @@ pub struct Listing<'a> {
     /// The fields to screen the builds by, each with its choices.
     pub rows: &'a [Row],
     pub viewing: &'a Viewing,
+    pub viewer: Option<&'a User>,
 }
 
 /// One category in the home page's sidebar.
@@ -146,6 +147,7 @@ fn search_help() -> Markup {
     html! {
         "Each word narrows it: a category, tag, " code { "8b" } ", " code { "3t" } ", an author, "
         code { "stackable" } ". " code { "-" } " before a word leaves it out."
+        " Use " code { "description:\"a phrase\"" } " to search descriptions."
     }
 }
 
@@ -331,6 +333,26 @@ fn sort_bar(here: &HomeQuery) -> Markup {
             div class=(SWITCHES) {
                 @for (value, label) in SORTS { (choice(value, label)) }
                 @if !known { (choice(&order, &order)) }
+            }
+        }
+    }
+}
+
+/// Public browse and the signed-in viewer's management listings.
+fn visibility_bar(here: &HomeQuery) -> Markup {
+    html! {
+        nav aria-label="Visibility" class="mb-4 flex flex-col gap-x-3 desktop:flex-row desktop:items-start" {
+            (row_label("Visibility"))
+            div class=(SWITCHES) {
+                @for visibility in Visibility::ALL {
+                    @let hidden = (visibility != Visibility::Public).then_some(visibility);
+                    @let to = HomeQuery { hidden, ..here.clone() }.href();
+                    a id={ "visibility-" (visibility.name()) } href=(to) rel="nofollow"
+                        fx-action=(to) fx-target=(LISTING) class=(SWITCH)
+                        aria-current=[(here.hidden == hidden).then_some("page")] {
+                        (visibility.label())
+                    }
+                }
             }
         }
     }
@@ -558,6 +580,9 @@ fn listing_body(listing: &Listing, here: &HomeQuery, title: &str) -> Markup {
             @if !here.sort.0.is_empty() {
                 input type="hidden" form="search-form" name="sort" value=(here.sort.name());
             }
+            @if let Some(visibility) = here.hidden {
+                input type="hidden" form="search-form" name="visibility" value=(visibility.name());
+            }
             (listing_header(listing, here, title))
             @if !terms.is_empty() {
                 div class="mb-4 flex flex-wrap items-center gap-1.5" {
@@ -576,17 +601,20 @@ fn listing_body(listing: &Listing, here: &HomeQuery, title: &str) -> Markup {
                     a href=(HomeQuery { q: String::new(), ..here.clone() }.href()) rel="nofollow" class="px-1.5 text-meta" { "Clear" }
                 }
             }
+            @if listing.viewer.is_some() {
+                (visibility_bar(here))
+            }
             @if total > 0 {
                 (screen_rows(listing, here))
             }
-            @if total == 0 {
+            @if total == 0 && here.hidden.is_none() {
                 p class="text-muted" { "No builds yet." }
             } @else if shown.is_empty() {
                 p class="max-w-prose text-muted" {
                     "No builds match. " (search_help()) " Remove a term or a filter to widen the search."
                 }
             } @else {
-                (cards(shown, listing.noted, listing.viewing))
+                (selection_view::results(listing, here))
             }
     }
 }

@@ -1808,7 +1808,7 @@ mod tests {
             file: sized((volume, 1, 1)),
             entry: Entry {
                 added_at: id.to_owned(),
-                public: true,
+                visibility: crate::build::Visibility::Public,
                 ..Entry::default()
             },
             stacking: Vec::new(),

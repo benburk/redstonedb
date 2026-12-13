@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id as \"id!\", file.data as \"data!\"\n         FROM build\n         JOIN current_file AS file ON file.build_id = build.id\n         WHERE size_x * size_y * size_z * 3 >= ? * 2\n            AND size_x * size_y * size_z * 2 <= ? * 3\n            AND visibility = 'public' AND deleted_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Text"
+      },
+      {
+        "name": "data!",
+        "ordinal": 1,
+        "type_info": "Blob"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "cdce9ce8133f9561f5551b217b0b47b67b876f0947b09bb0190a99c454b8dcf9"
+}

@@ -1,5 +1,5 @@
-//! The moderation log, for admins, where an edit's description
-//! or credits can be put back, and a deleted build restored.
+//! The moderation log, for moderators. Admins can also put back an
+//! edit's description or credits, and restore a deleted build.
 
 pub(crate) mod view;
 
@@ -22,7 +22,9 @@ use crate::{
         builds, versions,
     },
     web::{
-        app_state::AppState, error::AppError, extractors::session::Admin,
+        app_state::AppState,
+        error::AppError,
+        extractors::session::{Admin, Moderator},
         moderation::view::ActivityLog,
     },
 };
@@ -58,7 +60,7 @@ impl Shown {
 /// is chosen.
 pub async fn show(
     State(state): State<AppState>,
-    Admin(viewer): Admin,
+    Moderator(viewer): Moderator,
     Query(shown): Query<Shown>,
 ) -> Result<Response, AppError> {
     render(&state, &viewer, &shown, "").await
@@ -132,7 +134,7 @@ async fn render(
 ) -> Result<Response, AppError> {
     let db = &state.db;
     let filter = Filter::named(&shown.show);
-    let page = activity::page(db, filter, shown.before(), PAGE).await?;
+    let page = activity::page(db, viewer, filter, shown.before(), PAGE).await?;
     let mut users: HashMap<_, _> = User::all(db)
         .await?
         .into_iter()

@@ -192,14 +192,17 @@ pub async fn merge(
     let uploaded = versions::uploaded(db, &from.id, number).await?;
     // A file is held by one version at most, so `from` goes first, its file
     // and its uploader's read already and every check passed.
-    crate::store::builds::purge(db, &from.id).await?;
+    let mut tx = db.begin().await?;
+    crate::store::builds::purge(&mut *tx, &from.id).await?;
     let how = versions::Replacing::NextVersion {
         added_by: by,
         added_from: None,
         note: Some(note),
         restores: None,
     };
-    let added = versions::replace(db, &into.id, &checked.prepared, how).await?;
+    let added =
+        versions::replace_in(&mut tx, &into.id, &checked.prepared, how).await?;
+    tx.commit().await?;
     if let Some(uploaded) = uploaded {
         versions::set_uploaded(db, &into.id, added, &uploaded).await?;
     }

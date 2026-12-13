@@ -92,6 +92,11 @@ pub fn upload(
         &html! {
             div class="max-w-form" {
                 (heading())
+                p class="mb-4" {
+                    "Upload a tested build. Credit its designers and disclose any AI or synthesis tools. "
+                    "No raw generated output or batches of near-duplicates. "
+                    a href="/about#upload-rules" { "Upload rules" }
+                }
                 @if !message.is_empty() {
                     p role="alert" class="mb-4 text-danger" { (message) }
                 }
@@ -102,6 +107,24 @@ pub fn upload(
                 // Shown in place of the form as soon as a file is sent.
                 div data-uploading hidden role="status" aria-live="polite" {
                     (analysis_steps(0, None))
+                }
+            }
+        },
+    )
+}
+
+/// The upload status page for an account whose access was restricted.
+pub fn restricted(user: Option<&User>) -> Markup {
+    base(
+        user,
+        "Uploads restricted",
+        "/upload",
+        &html! {
+            div class="max-w-form" {
+                h1 class={ (PAGE_TITLE) " mb-6" } { "Uploads restricted" }
+                p class="mb-4" { "A moderator paused this account’s access to upload builds and publish new versions." }
+                @if let Some(reason) = user.and_then(|user| user.upload_restriction.as_deref()) {
+                    p class="whitespace-pre-wrap" { (reason) }
                 }
             }
         },

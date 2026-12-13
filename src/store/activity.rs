@@ -1,7 +1,6 @@
 //! The moderation log: accounts made, builds and versions uploaded,
-//! details edited, files downloaded, and builds deleted and restored,
-//! newest first. Each is read from where the site keeps it already, but
-//! edits and deletes, which `edit` and `deletion` keep for the log alone.
+//! details edited, files downloaded, builds deleted and restored, and
+//! upload access restricted and restored, newest first.
 
 use sqlx::{SqliteExecutor, SqlitePool};
 use uuid::Uuid;
@@ -25,6 +24,10 @@ pub enum Kind {
     Delete,
     /// A deleted build was restored.
     Restore,
+    /// Staff restricted an account's upload access.
+    RestrictUploads,
+    /// Staff restored an account's upload access.
+    RestoreUploads,
 }
 
 impl Kind {
@@ -37,6 +40,8 @@ impl Kind {
             "download" => Self::Download,
             "delete" => Self::Delete,
             "restore" => Self::Restore,
+            "restrict_uploads" => Self::RestrictUploads,
+            "restore_uploads" => Self::RestoreUploads,
             _ => return None,
         })
     }
@@ -53,16 +58,18 @@ pub enum Filter {
     Downloads,
     /// Deletes and restores.
     Deletions,
+    UploadRestrictions,
 }
 
 impl Filter {
-    pub const ALL: [Filter; 6] = [
+    pub const ALL: [Filter; 7] = [
         Filter::All,
         Filter::SignUps,
         Filter::Uploads,
         Filter::Edits,
         Filter::Downloads,
         Filter::Deletions,
+        Filter::UploadRestrictions,
     ];
 
     /// Its name in the address, such as `signups`; empty for all.
@@ -74,6 +81,7 @@ impl Filter {
             Self::Edits => "edits",
             Self::Downloads => "downloads",
             Self::Deletions => "deletions",
+            Self::UploadRestrictions => "upload-restrictions",
         }
     }
 
@@ -85,6 +93,7 @@ impl Filter {
             Self::Edits => "Edits",
             Self::Downloads => "Downloads",
             Self::Deletions => "Deletions",
+            Self::UploadRestrictions => "Upload restrictions",
         }
     }
 
@@ -105,6 +114,7 @@ impl Filter {
             Self::Edits => Some("edit"),
             Self::Downloads => Some("download"),
             Self::Deletions => Some("delete"),
+            Self::UploadRestrictions => Some("restrict_uploads"),
         }
     }
 }
@@ -120,12 +130,13 @@ pub struct Event {
     /// Who did it: the account made, for a sign-up; `None` for a deleted
     /// account, or a build imported with rsdb.
     pub user: Option<Uuid>,
-    /// The build it was done to; `None` for a sign-up.
+    /// The account whose upload access was changed.
+    pub account: Option<Uuid>,
+    /// The build it was done to.
     pub schematic: Option<String>,
     /// The version uploaded or downloaded.
     pub version: Option<i64>,
-    /// For a version, its note; for a download, what it took, such as
-    /// `part`.
+    /// A version's note, a download's kind, or the reason for a restriction.
     pub detail: Option<String>,
     /// For a version, the one it restores.
     pub restores: Option<i64>,
@@ -145,47 +156,63 @@ pub struct Page {
 /// events of one second, unless more than `limit` share it.
 pub async fn page(
     db: &SqlitePool,
+    viewer: &crate::account::User,
     filter: Filter,
     before: Option<&str>,
     limit: i64,
 ) -> Result<Page, sqlx::Error> {
     let kind = filter.kind();
     let fetch = limit + 1;
+    // Filter before pagination, including edits and downloads made before
+    // a build was hidden. Those can give away its link and description.
+    let admin = viewer.is_admin();
     let rows = sqlx::query!(
         r#"SELECT kind as "kind!: String", at as "at!: String",
             user_id as "user_id?: Uuid", build_id as "build_id?: String",
             version as "version?: i64", detail as "detail?: String",
-            restores as "restores?: i64", edit as "edit?: i64"
+            restores as "restores?: i64", edit as "edit?: i64",
+            account_id as "account_id?: Uuid"
          FROM (
             SELECT 'signup' AS kind, created_at AS at, id AS user_id,
                 NULL AS build_id, NULL AS version, NULL AS detail,
-                NULL AS restores, NULL AS edit
+                NULL AS restores, NULL AS edit, NULL AS account_id
             FROM user WHERE id <> ?1
             UNION ALL
             SELECT iif(version = 1, 'upload', 'version'), added_at, added_by,
-                build_id, version, note, restores, NULL
+                build_id, version, note, restores, NULL, NULL
             FROM build_version
             UNION ALL
-            SELECT 'edit', at, user_id, build_id, NULL, changes, NULL, id
+            SELECT 'edit', at, user_id, build_id, NULL, changes, NULL, id, NULL
             FROM edit
             UNION ALL
             SELECT 'download', at, user_id, build_id, version, kind, NULL,
-                NULL
+                NULL, NULL
             FROM download
             UNION ALL
             SELECT iif(restored, 'restore', 'delete'), at, user_id,
-                build_id, NULL, NULL, NULL, NULL
+                build_id, NULL, NULL, NULL, NULL, NULL
             FROM deletion
-         )
+            UNION ALL
+            SELECT iif(reason IS NULL, 'restore_uploads', 'restrict_uploads'),
+                at, actor_id, NULL, NULL, reason, NULL, NULL, account_id
+            FROM upload_restriction_event
+         ) AS events
          WHERE (?2 IS NULL OR kind = ?2 OR (?2 = 'upload' AND kind = 'version')
-                OR (?2 = 'delete' AND kind = 'restore'))
+                OR (?2 = 'delete' AND kind = 'restore')
+                OR (?2 = 'restrict_uploads' AND kind = 'restore_uploads'))
             AND (?3 IS NULL OR at <= ?3)
+            AND (?5 OR build_id IS NULL OR EXISTS (
+                SELECT 1 FROM build b WHERE b.id = events.build_id
+                AND (b.visibility = 'public' OR b.uploaded_by = ?6)
+            ))
          ORDER BY at DESC
          LIMIT ?4"#,
         REDSTONEDB,
         kind,
         before,
-        fetch
+        fetch,
+        admin,
+        viewer.id
     )
     .fetch_all(db)
     .await?;
@@ -208,6 +235,7 @@ pub async fn page(
                 kind,
                 at: row.at,
                 user: row.user_id,
+                account: row.account_id,
                 schematic: row.build_id,
                 version: row.version,
                 detail,

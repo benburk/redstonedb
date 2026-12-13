@@ -6,6 +6,7 @@ use axum::{
     response::{IntoResponse, Redirect, Response},
 };
 use serde::Deserialize;
+use uuid::Uuid;
 
 use crate::{
     account::{Role, User},
@@ -13,7 +14,11 @@ use crate::{
         self,
         app_state::AppState,
         error::AppError,
-        extractors::{fixi::Fixi, session::Admin},
+        extractors::{
+            fixi::Fixi,
+            session::{Admin, Moderator},
+        },
+        href,
         people::{profile, users_view},
     },
 };
@@ -129,4 +134,48 @@ pub async fn set_role(
         ""
     };
     changed(&state, &admin, fixi, &username, refused).await
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum UploadAction {
+    Restrict,
+    Restore,
+}
+
+#[derive(Deserialize)]
+pub struct UploadAccess {
+    action: UploadAction,
+    reason: Option<String>,
+}
+
+/// Applies or lifts an upload restriction, then returns to the profile.
+pub async fn set_upload_restriction(
+    Path(id): Path<String>,
+    State(state): State<AppState>,
+    Moderator(actor): Moderator,
+    Form(form): Form<UploadAccess>,
+) -> Result<Response, AppError> {
+    let db = &state.db;
+    let id = Uuid::parse_str(&id).map_err(|_| AppError::NotFound)?;
+    let account = User::get_by_id(db, id).await?.ok_or(AppError::NotFound)?;
+    if !actor.may_restrict_uploads(&account) {
+        return Err(AppError::Forbidden);
+    }
+    let reason = match form.action {
+        UploadAction::Restrict => {
+            let reason = form.reason.as_deref().unwrap_or_default().trim();
+            if reason.is_empty() || reason.chars().count() > 500 {
+                return Err(AppError::BadRequest(
+                    "Give a reason between 1 and 500 characters.".to_owned(),
+                ));
+            }
+            Some(reason)
+        }
+        UploadAction::Restore => None,
+    };
+    if !User::set_upload_restriction(db, actor.id, id, reason).await? {
+        return Err(AppError::Forbidden);
+    }
+    Ok(Redirect::to(&href::account(&account)).into_response())
 }

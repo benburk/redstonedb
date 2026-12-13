@@ -76,6 +76,25 @@ impl FromRequestParts<AppState> for SignedIn {
     }
 }
 
+/// A signed-in account whose upload access is active.
+pub struct Uploader(pub User);
+
+impl FromRequestParts<AppState> for Uploader {
+    type Rejection = AppError;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        let SignedIn(user) = SignedIn::from_request_parts(parts, state).await?;
+        if user.can_upload() {
+            Ok(Self(user))
+        } else {
+            Err(AppError::UploadRestricted)
+        }
+    }
+}
+
 /// The signed-in account, when it is a mod's or an admin's. Anyone else
 /// signed in is refused; anyone signed out is sent to the login page.
 pub struct Moderator(pub User);

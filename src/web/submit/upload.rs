@@ -19,7 +19,7 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 
 use crate::{
     account::User,
-    build::Build,
+    build::{Build, Visibility},
     category::{self, Category, Guessed},
     external::schemati,
     ingest::{
@@ -37,7 +37,7 @@ use crate::{
         self,
         app_state::AppState,
         error::AppError,
-        extractors::{client_ip::ClientIp, session::SignedIn},
+        extractors::{client_ip::ClientIp, session::Uploader},
         href,
         submit::{
             analysis,
@@ -188,7 +188,7 @@ async fn received(
 
 pub async fn form(
     State(state): State<AppState>,
-    SignedIn(user): SignedIn,
+    Uploader(user): Uploader,
 ) -> Result<Response, AppError> {
     upload_page(&state, &user, "").await
 }
@@ -209,7 +209,7 @@ async fn upload_page(
 /// that shows how far that has got, and the preview once it is done.
 pub async fn preview(
     State(state): State<AppState>,
-    SignedIn(user): SignedIn,
+    Uploader(user): Uploader,
     mut multipart: Multipart,
 ) -> Result<Response, AppError> {
     let Sent { file } = match received(&state, &user, &mut multipart).await {
@@ -226,7 +226,7 @@ pub async fn preview(
 pub async fn analyzed(
     Path(id): Path<String>,
     State(state): State<AppState>,
-    SignedIn(user): SignedIn,
+    Uploader(user): Uploader,
 ) -> Result<Response, AppError> {
     let found = id
         .parse()
@@ -272,7 +272,7 @@ pub async fn analyzed(
 pub async fn progress(
     Path(id): Path<String>,
     State(state): State<AppState>,
-    SignedIn(user): SignedIn,
+    Uploader(user): Uploader,
 ) -> Result<Response, AppError> {
     let found = id
         .parse()
@@ -287,11 +287,9 @@ pub async fn progress(
     Ok(upload_view::analysis_steps(step.place(), Some(&step)).into_response())
 }
 
-/// The stored build most like an upload's `blocks`, if any is similar and
-/// listed for `user`: a private build's link is not given away.
+/// The public build most like an upload's `blocks`, if any is similar.
 async fn closest(
     db: &sqlx::SqlitePool,
-    user: &User,
     blocks: &Blocks,
     size: (i64, i64, i64),
 ) -> anyhow::Result<Option<(Build, u32)>> {
@@ -300,7 +298,7 @@ async fn closest(
     };
     Ok(builds::get(db, &id)
         .await?
-        .filter(|s| crate::account::lists(Some(user), s))
+        .filter(|s| s.entry.visibility == Visibility::Public)
         .map(|s| (s, permille)))
 }
 
@@ -309,7 +307,7 @@ async fn closest(
 /// and shows it again with the details as sent.
 pub async fn publish(
     State(state): State<AppState>,
-    SignedIn(user): SignedIn,
+    Uploader(user): Uploader,
     ClientIp(ip): ClientIp,
     mut multipart: Multipart,
 ) -> Result<Response, AppError> {
@@ -317,7 +315,18 @@ pub async fn publish(
         Ok(posted) => posted,
         Err(message) => return upload_page(&state, &user, &message).await,
     };
-    let form = Form::read(&posted.pairs);
+    let mut form = Form::read(&posted.pairs);
+    // A preview opened before the visibility menu had a Public checkbox.
+    // An unchecked box sent no field at all and meant link sharing.
+    if form.visibility.is_empty() {
+        form.visibility = if posted.get("public").is_empty() {
+            Visibility::Unlisted
+        } else {
+            Visibility::Public
+        }
+        .name()
+        .to_owned();
+    }
     // The preview carries the prepared file, and how it was prepared.
     let Ok(data) = STANDARD.decode(posted.get("data")) else {
         return upload_page(
@@ -421,6 +430,10 @@ pub async fn publish_suggested(
     user: &User,
     raw: &[u8],
 ) -> anyhow::Result<Result<String, String>> {
+    let restricted = "This account’s uploads are restricted.";
+    if !user.can_upload() {
+        return Ok(Err(restricted.to_owned()));
+    }
     let upload = Upload::read(&recognized(raw).await)?;
     let guess = guessed(&upload.read_as().data).await;
     let form = Form::suggested(
@@ -434,6 +447,7 @@ pub async fn publish_suggested(
             Ok(Ok(id))
         }
         Ok(refused) => Ok(refused),
+        Err(AppError::UploadRestricted) => Ok(Err(restricted.to_owned())),
         Err(AppError::Internal(err)) => Err(err),
         Err(other) => Err(anyhow::anyhow!("{other:?}")),
     }
@@ -582,11 +596,6 @@ async fn publish_checked(
     let stored =
         publish::store(db, prepared, &ready, Some(user.id), ip, None, None)
             .await?;
-    if let Ok(id) = &stored
-        && !form.public
-    {
-        builds::set_public(db, id, false).await?;
-    }
     // The file as its author sent it, or as near as the form carries,
     // kept as an archive.
     if let Ok(id) = &stored {
@@ -629,6 +638,13 @@ async fn show_preview(
             .await?
             .map(|(id, _)| id);
     }
+    if let Some(id) = &duplicate
+        && !builds::get(&state.db, id).await?.is_some_and(|s| {
+            s.entry.visibility == Visibility::Public || user.manages_hidden(&s)
+        })
+    {
+        duplicate = None;
+    }
     // Its roles, if recognized, are found already; this says so.
     let checked;
     let recognition = if let Some(recognition) = said.recognition {
@@ -640,7 +656,6 @@ async fn show_preview(
     let size = &prepared.size;
     let similar = closest(
         &state.db,
-        user,
         &prepared.blocks,
         (size.x.into(), size.y.into(), size.z.into()),
     )

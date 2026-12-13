@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id as \"id: Uuid\", discord_id, username, display_name,\n                avatar, role, minecraft_name,\n                minecraft_verified as \"minecraft_verified: bool\", minecraft_uuid,\n                created_at\n             FROM user WHERE discord_id = ?",
+  "query": "SELECT id as \"id: Uuid\", discord_id, username, display_name,\n                avatar, role, minecraft_name,\n                minecraft_verified as \"minecraft_verified: bool\", minecraft_uuid,\n                created_at, upload_restriction\n             FROM user WHERE discord_id = ?",
   "describe": {
     "columns": [
       {
@@ -52,6 +52,11 @@
         "name": "created_at",
         "ordinal": 9,
         "type_info": "Text"
+      },
+      {
+        "name": "upload_restriction",
+        "ordinal": 10,
+        "type_info": "Text"
       }
     ],
     "parameters": {
@@ -67,8 +72,9 @@
       true,
       false,
       true,
-      false
+      false,
+      true
     ]
   },
-  "hash": "195ba2f27310efc7773c3dcbcceb7b5927bb76e2763e4977db2edfc0fc751bb5"
+  "hash": "fdc88e356f2d7511bab472c3e6ebf3aabe248b51f45cb048857e63f1a5cd81bf"
 }

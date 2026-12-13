@@ -4,6 +4,7 @@
 //! make, or a HEAD request.
 
 pub(crate) mod actions_view;
+pub(crate) mod bulk_download;
 pub(crate) mod checks;
 pub(crate) mod checks_test_view;
 pub(crate) mod checks_view;
@@ -23,6 +24,7 @@ pub(crate) mod versions_view;
 
 use axum::{
     Router,
+    extract::DefaultBodyLimit,
     routing::{get, post},
 };
 
@@ -32,6 +34,10 @@ use crate::web::app_state::AppState;
 /// its simulation.
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
+        .route(
+            "/builds/download",
+            post(bulk_download::download).layer(DefaultBodyLimit::max(8192)),
+        )
         .route("/schematics/{id}", get(detail::detail))
         .route("/schematics/{id}/thumbnail.webp", get(detail::thumbnail))
         .route("/schematics/{id}/thumbnail.png", get(detail::thumbnail))

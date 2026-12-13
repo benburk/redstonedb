@@ -60,7 +60,9 @@ pub(crate) fn actions_menu(
     from: Option<&str>,
 ) -> Markup {
     let edits = viewer.is_some_and(|v| v.may_edit(s));
-    let merges = viewer.is_some_and(User::can_delete);
+    let uploads = viewer.is_some_and(User::can_upload);
+    let merges =
+        uploads && viewer.is_some_and(|v| v.can_delete() && v.may_delete(s));
     let deletes = viewer.is_some_and(|v| v.may_delete(s));
     let item = "flex min-h-9 w-full items-center gap-2.5 rounded-control px-2.5 text-left hover:bg-selection hover:no-underline";
     html! {
@@ -73,6 +75,8 @@ pub(crate) fn actions_menu(
                 div class="absolute top-full right-0 z-20 mt-1 flex w-max min-w-44 flex-col rounded-overlay border border-line bg-raised p-1 shadow-overlay" {
                     @if edits {
                         a href={ (path) "/edit" } class={ (item) " text-ink" } { (icon(icons::PENCIL, "size-4 text-muted")) "Edit details" }
+                    }
+                    @if edits && uploads {
                         a href={ (path) "/versions/new" } class={ (item) " text-ink" } { (icon(icons::UPLOAD, "size-4 text-muted")) "Upload a new version" }
                     }
                     @if merges {
