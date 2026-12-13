@@ -174,16 +174,22 @@ pub async fn save(
     // A new file, category, or width may call for a test, or another.
     jobs::complete_soon(db, &id);
     similar::refresh_soon(db);
-    // Someone hiding another account's build loses access to it.
-    if ready
-        .details
-        .visibility
-        .is_some_and(|v| v != Visibility::Public)
-        && !user.manages_hidden(&s)
+    Ok(after_edit(&user, &s, ready.details.visibility).into_response())
+}
+
+/// Return to the list when an edit hides someone else's build.
+fn after_edit(
+    user: &User,
+    s: &Build,
+    visibility: Option<Visibility>,
+) -> Redirect {
+    if visibility.is_some_and(|v| v != Visibility::Public)
+        && !user.manages_hidden(s)
     {
-        return Ok(Redirect::to("/builds").into_response());
+        Redirect::to("/builds")
+    } else {
+        Redirect::to(&href::build(&s.id))
     }
-    Ok(Redirect::to(&href::build(&id)).into_response())
 }
 
 /// Stores an edit with its audit entry and any new version. A refused

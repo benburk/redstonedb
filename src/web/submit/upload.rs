@@ -319,13 +319,12 @@ pub async fn publish(
     // A preview opened before the visibility menu had a Public checkbox.
     // An unchecked box sent no field at all and meant link sharing.
     if form.visibility.is_empty() {
-        form.visibility = if posted.get("public").is_empty() {
+        let legacy = if posted.get("public").is_empty() {
             Visibility::Unlisted
         } else {
             Visibility::Public
-        }
-        .name()
-        .to_owned();
+        };
+        legacy.name().clone_into(&mut form.visibility);
     }
     // The preview carries the prepared file, and how it was prepared.
     let Ok(data) = STANDARD.decode(posted.get("data")) else {
