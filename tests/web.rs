@@ -1759,3 +1759,180 @@ async fn dated_log_pages_keep_the_total_and_every_edit_in_a_batch() {
     assert!(last.contains("batch-002"));
     assert!(!last.contains("before="));
 }
+
+#[tokio::test]
+async fn signed_in_viewers_can_report_only_public_live_builds() {
+    let site = Site::start().await;
+    let owner = common::sign_in(&site.db, "1", "steve").await;
+    let viewer = common::sign_in(&site.db, "2", "alex").await;
+    let owner_session = site.session(&owner).await;
+    let viewer_session = site.session(&viewer).await;
+    let id = site.adder(&owner).await;
+    let page = format!("/schematics/{id}");
+    let path = format!("{page}/report");
+    let body = "reason=credit&details=Author+credit+is+missing";
+
+    let signed_out = site.get(&page, None).await.text().await.unwrap();
+    assert!(!signed_out.contains("Report build"));
+    let refused = site.ask(reqwest::Method::POST, &path, None).await;
+    assert_eq!(location(&refused), "/sessions/new");
+
+    let offered = site
+        .get(&page, Some(&viewer_session))
+        .await
+        .text()
+        .await
+        .unwrap();
+    assert!(offered.contains("Report build"));
+    assert!(offered.contains(r#"aria-labelledby="report-build-heading""#));
+    assert!(!offered.contains("Edit details"));
+
+    for visibility in [Visibility::Unlisted, Visibility::Private] {
+        builds::set_visibility(&site.db, &id, visibility)
+            .await
+            .unwrap();
+        let hidden = site
+            .get(&page, Some(&owner_session))
+            .await
+            .text()
+            .await
+            .unwrap();
+        assert!(!hidden.contains("Report build"));
+        let response = site.form(&path, &owner_session, body).await;
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    }
+    builds::set_visibility(&site.db, &id, Visibility::Public)
+        .await
+        .unwrap();
+    assert!(builds::delete(&site.db, &id, owner.id).await.unwrap());
+    let response = site.form(&path, &viewer_session, body).await;
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn build_reports_validate_and_deduplicate_concurrent_submissions() {
+    let site = Site::start().await;
+    let owner = common::sign_in(&site.db, "1", "steve").await;
+    let viewer = common::sign_in(&site.db, "2", "alex").await;
+    let cookie = site.session(&viewer).await;
+    let id = site.adder(&owner).await;
+    let path = format!("/schematics/{id}/report");
+    for (body, message) in [
+        ("reason=fake&details=Explain", "Choose a reason"),
+        ("reason=other&details=+++", "Enter an explanation"),
+        (
+            "reason=other&details=Explain&evidence=javascript%3Aalert%281%29",
+            "Enter a complete HTTPS or HTTP evidence URL",
+        ),
+        (
+            "reason=other&details=Explain&evidence=https%3A%2F%2Fuser%40example.test",
+            "Enter a complete HTTPS or HTTP evidence URL",
+        ),
+    ] {
+        let invalid = site.form(&path, &cookie, body).await;
+        assert_eq!(invalid.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert!(invalid.text().await.unwrap().contains(message));
+    }
+    let body = "reason=metadata&details=+Check+the+width.+&evidence=https%3A%2F%2FEXAMPLE.TEST%2Fbuild";
+    let cross_site = site
+        .client
+        .post(format!("{}{path}", site.base))
+        .header(header::COOKIE, &cookie)
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .header("Sec-Fetch-Site", "cross-site")
+        .body(body)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(cross_site.status(), StatusCode::FORBIDDEN);
+
+    let send = || {
+        site.client
+            .post(format!("{}{path}", site.base))
+            .header(header::COOKIE, &cookie)
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .header("FX-Request", "true")
+            .body(body)
+            .send()
+    };
+    let (first, second) = tokio::join!(send(), send());
+    let mut notices = Vec::new();
+    for response in [first.unwrap(), second.unwrap()] {
+        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+        notices
+            .push(response.headers()["fx-notice"].to_str().unwrap().to_owned());
+    }
+    notices.sort();
+    assert_eq!(
+        notices,
+        [
+            "Report submitted. A moderator will review it.",
+            "You already have an open report for this build.",
+        ]
+    );
+    let saved: Vec<(Uuid, String, String, Option<String>)> = sqlx::query_as(
+        "SELECT reporter, reason, details, evidence FROM build_report WHERE build_id = ?",
+    )
+    .bind(&id)
+    .fetch_all(&site.db)
+    .await
+    .unwrap();
+    assert_eq!(
+        saved,
+        vec![(
+            viewer.id,
+            "metadata".to_owned(),
+            "Check the width.".to_owned(),
+            Some("https://example.test/build".to_owned()),
+        )]
+    );
+}
+
+#[tokio::test]
+async fn report_rate_limit_is_per_account_and_expires() {
+    let site = Site::start().await;
+    let owner = common::sign_in(&site.db, "1", "steve").await;
+    let viewer = common::sign_in(&site.db, "2", "alex").await;
+    let id = site.adder(&owner).await;
+    let path = format!("/schematics/{id}/report");
+    let body = "reason=evaluation&details=The+outputs+look+wrong.";
+    let viewer_session = site.session(&viewer).await;
+    let owner_session = site.session(&owner).await;
+    for _ in 0..5 {
+        sqlx::query(
+            "INSERT INTO build_report (build_id, reporter, reason, details, status)
+             VALUES (?, ?, 'other', 'Previously reviewed', 'dismissed')",
+        )
+        .bind(&id)
+        .bind(viewer.id)
+        .execute(&site.db)
+        .await
+        .unwrap();
+    }
+    let limited = site.form(&path, &viewer_session, body).await;
+    assert_eq!(limited.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert!(
+        limited
+            .text()
+            .await
+            .unwrap()
+            .contains("five reports in 24 hours")
+    );
+    let independent = site.form(&path, &owner_session, body).await;
+    assert_eq!(independent.status(), StatusCode::OK);
+    assert!(
+        independent
+            .text()
+            .await
+            .unwrap()
+            .contains("Report submitted")
+    );
+
+    sqlx::query("UPDATE build_report SET created_at = '2020-01-01T00:00:00Z' WHERE id = 1")
+        .execute(&site.db)
+        .await
+        .unwrap();
+    let recovered = site.form(&path, &viewer_session, body).await;
+    assert_eq!(recovered.status(), StatusCode::OK);
+    assert!(recovered.text().await.unwrap().contains("Report submitted"));
+}

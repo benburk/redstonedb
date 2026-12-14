@@ -236,6 +236,7 @@ document.addEventListener("fx:after", (event) => {
   // an earlier try said.
   if (response.status === 204 && event.target.matches("[data-close-when-done]")) {
     cfg.target.replaceChildren();
+    if (event.target.matches("form")) event.target.reset();
     event.target.closest("dialog")?.close();
   }
   // Nothing to change, or nowhere left to change it.
@@ -499,7 +500,13 @@ const closeMenus = (except) => {
 document.addEventListener("click", (event) => {
   const menu = event.target.closest("details[data-menu]");
   closeMenus(menu);
-  if (menu && event.target.closest("a, button")) menu.open = false;
+  const choice = event.target.closest("a, button");
+  if (!menu || !choice) return;
+  menu.open = false;
+  if (choice.matches('button[command="show-modal"]')) {
+    const dialog = document.getElementById(choice.getAttribute("commandfor"));
+    dialog?.addEventListener("close", () => menu.querySelector("summary").focus(), { once: true });
+  }
 });
 document.addEventListener("keydown", (event) => {
   if (event.key !== "Escape") return;

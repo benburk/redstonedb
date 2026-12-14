@@ -14,6 +14,8 @@ pub(crate) mod diff_view;
 pub(crate) mod download;
 pub(crate) mod info_view;
 pub(crate) mod interface_view;
+pub(crate) mod report;
+mod report_view;
 pub(crate) mod simulation_view;
 pub(crate) mod sources;
 pub(crate) mod stack_guide_view;
@@ -42,6 +44,10 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/schematics/{id}/thumbnail.webp", get(detail::thumbnail))
         .route("/schematics/{id}/thumbnail.png", get(detail::thumbnail))
         .route("/schematics/{id}/favorite", post(detail::favorite))
+        .route(
+            "/schematics/{id}/report",
+            post(report::submit).layer(DefaultBodyLimit::max(65536)),
+        )
         .route("/schematics/{id}/download", get(download::download))
         .route("/schematics/{id}/merge", post(versions::merge))
         .route(

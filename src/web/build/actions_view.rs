@@ -1,14 +1,14 @@
 //! What a viewer can do with a build from its page: favourite it,
 //! download it as they choose, and, for those who may, edit, merge, or
-//! delete it.
+//! delete it. Signed-in viewers can also report public builds.
 
 use maud::{Markup, html};
 
 use crate::{
     account::User,
-    build::Build,
+    build::{Build, Visibility},
     web::{
-        build::{detail_view::ColoursShown, download::Colours},
+        build::{detail_view::ColoursShown, download::Colours, report_view},
         href,
         ui::{
             CHOICE, MENU_ITEM, SECTION_TITLE, SWITCHES, dialog,
@@ -49,10 +49,8 @@ pub fn favorite_button(path: &str, favorited: bool, count: i64) -> Markup {
     }
 }
 
-/// What else the viewer may do with build `s`, at `path`, under one button:
-/// edit it, upload a new version, or delete it, going back to `from`, the
-/// listing the viewer came from. Nothing for a viewer who may do none of
-/// them.
+/// The viewer's actions for build `s`, at `path`. Deleting returns to
+/// `from`, the listing the viewer came from.
 pub(crate) fn actions_menu(
     s: &Build,
     viewer: Option<&User>,
@@ -64,8 +62,9 @@ pub(crate) fn actions_menu(
     let merges =
         uploads && viewer.is_some_and(|v| v.can_delete() && v.may_delete(s));
     let deletes = viewer.is_some_and(|v| v.may_delete(s));
+    let reports = viewer.is_some() && s.entry.visibility == Visibility::Public;
     html! {
-        @if edits || merges || deletes {
+        @if edits || merges || deletes || reports {
             (more_actions(&html! {
                 @if edits {
                     a href={ (path) "/edit" } class={ (MENU_ITEM) " text-ink" } { (icon(icons::PENCIL, "size-4 text-muted")) "Edit details" }
@@ -79,6 +78,12 @@ pub(crate) fn actions_menu(
                         (icon(icons::MERGE, "size-4 text-muted")) "Merge into another build"
                     }
                 }
+                @if reports {
+                    button type="button" commandfor="report-build" command="show-modal" aria-haspopup="dialog"
+                        class={ (MENU_ITEM) " cursor-pointer text-ink" } {
+                        (icon(icons::FLAG, "size-4 text-muted")) "Report build"
+                    }
+                }
                 @if deletes {
                     button type="button" commandfor="delete" command="show-modal"
                         class={ (MENU_ITEM) " cursor-pointer text-danger" } {
@@ -88,6 +93,9 @@ pub(crate) fn actions_menu(
             }))
             @if merges {
                 (merge_dialog(s))
+            }
+            @if reports {
+                (report_view::dialog(path))
             }
             @if deletes {
                 (delete_dialog(s, from))

@@ -28,6 +28,8 @@ pub(crate) const CHEVRON_RIGHT: &str = r#"<path d="m9 18 6-6-6-6"/>"#;
 pub(crate) const ARROW_LEFT: &str =
     r#"<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>"#;
 pub(crate) const MORE: &str = r#"<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>"#;
+pub(crate) const FLAG: &str =
+    r#"<path d="M4 22V3m0 12c2-1 4-2 8 0s6 1 8 0V3c-2 1-4 2-8 0s-6-1-8 0"/>"#;
 pub(crate) const UNDO: &str = r#"<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/>"#;
 pub(crate) const TRASH: &str = r#"<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>"#;
 pub(crate) const MERGE: &str = r#"<path d="m8 6 4-4 4 4"/><path d="M12 2v10.3a4 4 0 0 1-1.172 2.872L4 22"/><path d="m20 22-5-5"/>"#;
