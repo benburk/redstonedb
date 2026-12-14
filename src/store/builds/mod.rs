@@ -10,7 +10,7 @@ pub(crate) use write::hide;
 
 pub use load::{
     all, all_people, descriptions, get, get_many, get_many_with_deleted,
-    get_viewable, hidden_uploads, ids_with_prefix, public,
+    get_viewable, hidden_uploads, ids_with_prefix, public, public_category,
 };
 pub(crate) use write::set_details_in;
 pub use write::{

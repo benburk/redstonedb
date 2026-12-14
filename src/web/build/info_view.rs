@@ -67,6 +67,7 @@ pub fn build_info(
     similar: &[(Build, u32)],
     file: &Result<FileRead, String>,
     report: Option<&Report>,
+    records: &Markup,
 ) -> Markup {
     let interface = file.as_ref().ok().map(|file| &file.analysis.interface);
     let sources = Sources::of(s, interface, report);
@@ -87,6 +88,7 @@ pub fn build_info(
                     li { (summary::badge(tag, s)) }
                 }
             }
+            (records)
             (specs(s, &sources, report))
             (credits(s))
             @match file {

@@ -31,6 +31,22 @@ pub async fn public(db: &SqlitePool) -> Result<Vec<Build>, sqlx::Error> {
     Ok(all)
 }
 
+/// Only the public field for a build's category, in leaderboard order.
+pub async fn public_category(
+    db: &SqlitePool,
+    category: &str,
+) -> Result<Vec<Build>, sqlx::Error> {
+    let ids = sqlx::query_scalar!(
+        "SELECT id FROM build WHERE category = ? AND visibility = 'public'
+            AND deleted_at IS NULL",
+        category,
+    )
+    .fetch_all(db)
+    .await?;
+    let ids: Vec<_> = ids.iter().map(String::as_str).collect();
+    load(&mut *db.acquire().await?, Some(ids_json(&ids)), false).await
+}
+
 /// A user's private and unlisted uploads, in listing order.
 pub async fn hidden_uploads(
     db: &SqlitePool,

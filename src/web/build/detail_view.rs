@@ -59,6 +59,7 @@ pub struct FileRead {
 /// its simulation, its versions, and whether the viewer has favourited it.
 pub struct BuildPage<'a> {
     pub s: &'a Build,
+    pub records: &'a Markup,
     pub similar: &'a [(Build, u32)],
     pub file: &'a Result<FileRead, String>,
     pub simulation: &'a Option<Report>,
@@ -93,6 +94,7 @@ pub fn schematic_page(viewer: Option<&User>, page: &BuildPage) -> Markup {
     let BuildPage {
         s,
         similar,
+        records,
         file,
         simulation,
         simulating,
@@ -149,7 +151,7 @@ pub fn schematic_page(viewer: Option<&User>, page: &BuildPage) -> Markup {
                         Some(&thumbnail),
                     ))
                 },
-                &build_info(s, similar, file, report),
+                &build_info(s, similar, file, report, records),
                 false,
             ))
             // Its checks as stages, each opening onto what it found; while

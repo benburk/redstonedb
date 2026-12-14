@@ -5,15 +5,22 @@ use maud::{Markup, html};
 
 use crate::{
     account::User,
-    build::tag::{self, Kind},
+    build::{
+        Build,
+        tag::{self, Kind},
+    },
     leaderboard::{self, Inputs, Rank, Record, SHOWN, Standing, Wanted},
     web::{
         browse::list_view::Facet,
         href,
         leaderboard::view::{and_more, blocks, heading},
         ui::{
-            SECTION_TITLE, TABLE_CELL, TABLE_HEAD, layout::base, nofollow,
-            person, summary::latency, text::count,
+            SECTION_TITLE, TABLE_CELL, TABLE_HEAD,
+            icons::{self, icon},
+            layout::base,
+            nofollow, person,
+            summary::latency,
+            text::count,
         },
     },
 };
@@ -122,16 +129,73 @@ pub(crate) fn record_table(
                             }
                             td class={ (TABLE_CELL) " tabular-nums" } {
                                 a href=(href) {
-                                    @match record.rank {
-                                        Rank::Fastest => (latency(holder)),
-                                        Rank::Smallest => (blocks(holder, record.ruler)),
-                                    }
+                                    (record_value(record, holder))
                                 }
                                 @if record.holders.len() > 1 {
                                     div class="mt-1 text-meta text-muted" { (record.holders.len()) " tied" }
                                 }
                             }
                         }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn record_value(record: &Record, holder: &Build) -> String {
+    match record.rank {
+        Rank::Fastest => latency(holder),
+        Rank::Smallest => blocks(holder, record.ruler),
+    }
+}
+
+/// A build's own first places, including ties and wider stacks. Use the
+/// actual holder on this board so a stack shows its own size and latency.
+pub(crate) fn build_records(id: &str, records: &[Record]) -> Markup {
+    let held: Vec<_> = records
+        .iter()
+        .filter_map(|record| {
+            let holder = record.holders.iter().find(|s| s.id == id)?;
+            Some((record, *holder))
+        })
+        .collect();
+    let rows = |entries: &[(&Record, &Build)]| {
+        html! {
+            ul class="flex flex-col gap-2" {
+                @for (record, holder) in entries {
+                    @let board = record_href(record);
+                    li {
+                        a href=(board) rel=[nofollow(&board)] class="font-semibold" { (record.name()) }
+                        div class="text-meta text-muted" {
+                            (record_value(record, holder))
+                            @if let Some(width) = holder.stacked_from {
+                                " · Stacked from " (width) @if width == 1 { " bit" } @else { " bits" }
+                            }
+                            @if record.holders.len() > 1 {
+                                " · " (record.holders.len()) " tied"
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    };
+    let (first, more) = held.split_at(held.len().min(3));
+    html! {
+        @if !held.is_empty() {
+            section aria-labelledby="records-heading" {
+                h2 id="records-heading" class={ (SECTION_TITLE) " mb-2 flex items-center gap-2" } {
+                    (icon(icons::TROPHY, "size-5"))
+                    "Records held"
+                }
+                (rows(first))
+                @if !more.is_empty() {
+                    details class="mt-2" {
+                        summary class="cursor-pointer text-meta text-muted" {
+                            (more.len()) " more"
+                        }
+                        div class="mt-2" { (rows(more)) }
                     }
                 }
             }

@@ -2159,3 +2159,87 @@ async fn report_rate_limit_is_per_account_and_expires() {
     assert_eq!(recovered.status(), StatusCode::OK);
     assert!(recovered.text().await.unwrap().contains("Report submitted"));
 }
+
+#[tokio::test]
+async fn build_records_follow_ties_stacks_and_public_participation() {
+    let site = Site::start().await;
+    let db = &site.db;
+    // Give the fixtures controlled measurements for a shared size record
+    // and a speed record held by eight copies of the last build.
+    let mut ids = Vec::new();
+    for (name, width, size) in [
+        ("alpha-rca", 8, 10),
+        ("rca-1-repeater-c", 8, 10),
+        ("rca-1-5-wide", 8, 20),
+        ("adder-8-date-signs", 8, 30),
+        ("alpha-rca-slice", 1, 40),
+    ] {
+        let given = Details {
+            category: "adder".into(),
+            ..Details::default()
+        };
+        let id = common::store(db, name, given, None).await;
+        sqlx::query(
+            "UPDATE build SET unverified=NULL, unverified_wrong=0, width=?,
+                orientation='horz', size_x=?, size_y=5, size_z=5, latency=6
+             WHERE id=?",
+        )
+        .bind(width)
+        .bind(size)
+        .bind(&id)
+        .execute(db)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO credit(build_id, role, name, position)
+             VALUES(?, 'author', ?, 0)",
+        )
+        .bind(&id)
+        .bind(format!("author{}", ids.len()))
+        .execute(db)
+        .await
+        .unwrap();
+        ids.push(id);
+    }
+    let slice = &ids[4];
+    {
+        let mut conn = db.acquire().await.unwrap();
+        builds::set_stacking(&mut conn, slice, &["west=2".parse().unwrap()])
+            .await
+            .unwrap();
+        builds::set_widened(
+            &mut conn,
+            slice,
+            &[app::build::Widened {
+                width: 8,
+                copies: 8,
+                latency: Some(4),
+                synchronized: None,
+                throughput: None,
+            }],
+        )
+        .await
+        .unwrap();
+    }
+    let path = |i: usize| format!("/schematics/{}", ids[i]);
+    let page = site.get(&path(1), None).await.text().await.unwrap();
+    assert!(page.contains("Records held"));
+    assert!(page.contains("Smallest 8-bit adder"));
+    assert!(page.contains("250 blocks · 2 tied"));
+    assert!(page.contains(r#"href="/leaderboards/adder?"#));
+    let fragment = || {
+        site.client
+            .get(format!("{}{}?panel=info", site.base, path(4)))
+            .header("FX-Request", "true")
+    };
+    let page = fragment().send().await.unwrap().text().await.unwrap();
+    assert!(page.contains("Fastest 8-bit adder"));
+    assert!(page.contains("4 ticks · Stacked from 1 bit"));
+    let page = site.get(&path(3), None).await.text().await.unwrap();
+    assert!(!page.contains("Records held"));
+    builds::set_visibility(db, &ids[3], Visibility::Unlisted)
+        .await
+        .unwrap();
+    let page = fragment().send().await.unwrap().text().await.unwrap();
+    assert!(!page.contains("Records held"));
+}

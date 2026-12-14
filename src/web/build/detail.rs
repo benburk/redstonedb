@@ -24,6 +24,7 @@ use crate::{
         results, similar,
     },
     interface::problem::{Problem, Rule},
+    leaderboard,
     schem::{self, Blocks},
     stack,
     store::{builds, notices, versions},
@@ -40,6 +41,7 @@ use crate::{
         error::AppError,
         extractors::{fixi::Fixi, session::SignedIn},
         href,
+        leaderboard::people_view,
         moderation::notices::reason,
         ui::cards,
     },
@@ -164,6 +166,26 @@ async fn similar_to(
     Ok(browse::similar::builds(db, &similar).await?)
 }
 
+/// A record can be held by the original or one of its wider stacks.
+async fn records_held(
+    db: &SqlitePool,
+    s: &Build,
+) -> Result<maud::Markup, AppError> {
+    if s.entry.visibility != Visibility::Public
+        || s.kind().is_none()
+        || !s.ranks()
+    {
+        return Ok(maud::html! {});
+    }
+    let field = builds::public_category(db, &s.category).await?;
+    let stacks = leaderboard::stacked(&field);
+    let ranked: Vec<_> = field.iter().chain(&stacks).collect();
+    Ok(people_view::build_records(
+        &s.id,
+        &leaderboard::records(&ranked),
+    ))
+}
+
 /// Which part of a build's page fixi asks for, to redraw it.
 #[derive(Deserialize)]
 pub struct Asked {
@@ -242,10 +264,12 @@ pub async fn detail(
         })
         .map_err(|err| err.to_string());
     let similar = similar_to(db, &id).await?;
+    let records = records_held(db, &s).await?;
     if panel == Some("info") {
         return Ok(visibility_headers(
             &s,
-            info_view::build_info(&s, &similar, &file, report).into_response(),
+            info_view::build_info(&s, &similar, &file, report, &records)
+                .into_response(),
         ));
     }
     let mut versions = versions::list(db, &id).await?;
@@ -289,6 +313,7 @@ pub async fn detail(
             &BuildPage {
                 s: &s,
                 similar: &similar,
+                records: &records,
                 file: &file,
                 simulation: &simulation,
                 simulating,
