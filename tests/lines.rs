@@ -210,3 +210,38 @@ fn interchangeable_operands_follow_the_authors_marking() {
     let whitened = schem::edit(&raw, &white).unwrap();
     assert_eq!(a_at(&whitened), 0);
 }
+
+/// The next copy's floor doubles as the input block of the copy below.
+/// A lever still drives it, so it must stay on the same bus as the top bit.
+#[test]
+fn an_overlapping_floor_keeps_the_input_below_on_its_bus() {
+    use app::{simulate::Step, stack};
+    let mut file = schem::decode(&common::fixture("xor-1")).unwrap();
+    let grid = std::collections::HashMap::from([
+        ([0, 0, 0], "minecraft:white_concrete".to_owned()),
+        ([0, 0, 1], "minecraft:glass".to_owned()),
+        ([0, 2, 0], "minecraft:lime_concrete".to_owned()),
+        (
+            [1, 2, 0],
+            "minecraft:lever[face=wall,facing=east,powered=false]".to_owned(),
+        ),
+    ]);
+    file.write_blocks([0; 3], [2, 3, 2], &grid, vec![]).unwrap();
+    let mut roles = lines::Roles::default();
+    roles.0.insert([0, 2, 0], Role::Operand(1));
+    file.set_roles(Some(&roles));
+    let data = schem::encode(file).unwrap();
+    let (stacked, _) = stack::stack(
+        &data,
+        &[(Step::new(0, 2).direction(), 3)],
+        stack::Buses::own(),
+    )
+    .unwrap();
+    let blocks = Blocks::read(&stacked).unwrap();
+    for y in [2, 4, 6] {
+        assert_eq!(
+            blocks.roles.as_ref().unwrap().get([0, y, 0]),
+            Some(Role::Operand(1))
+        );
+    }
+}

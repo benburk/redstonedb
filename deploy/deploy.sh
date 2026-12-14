@@ -69,3 +69,10 @@ ssh "$host" "set -e
     echo 'The site did not answer after restarting. Its log:' >&2
     journalctl -u redstonedb -n 30 --no-pager -o cat >&2
     exit 1"
+
+# A simulator fix can request one existing build be measured again after
+# the health check. Only accept a full build ID from the deployed commit.
+refresh=$(git log -1 --format='%(trailers:key=Refresh-Build,valueonly)')
+if [[ $refresh =~ ^[0-9a-f]{32}$ ]]; then
+    ssh "$host" "/usr/local/bin/rsdb refresh $refresh"
+fi

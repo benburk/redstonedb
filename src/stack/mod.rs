@@ -237,7 +237,15 @@ fn along(
                 || (i > 0 && orphaned.contains(&pos))
                 || (shared && i > 0 && role.is_some_and(bus));
             let to = schem::add(pos, shift(i));
+            // A later floor can land on the previous input's support.
+            // If it leaves the same block under the lever, keep its bus.
+            let keep_input = role.is_none()
+                && matches!(roles.get(&to), Some(Role::Operand(_)))
+                && grid.get(&to).is_some_and(|old| !replaces(old, state));
             place(&mut grid, to, state);
+            if keep_input {
+                continue;
+            }
             match role.filter(|_| !plain) {
                 Some(role) => roles.insert(to, role),
                 None => roles.remove(&to),
