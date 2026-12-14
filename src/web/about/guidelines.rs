@@ -34,7 +34,7 @@ pub(super) fn page(viewer: Option<&User>) -> Markup {
 
                 h2 class={ (SECTION_TITLE) " mt-8 mb-2" } { "Avoid duplicate entries" }
                 p class="mb-4" {
-                    "Search for the build before uploading. Pick one representative example when several variants do essentially the same thing. When you share a distinct variant, describe the design change or trade-off that makes it worth a separate entry. Use a new version for fixes to your existing build."
+                    "RedstoneDB automatically checks for duplicate and similar builds. Use a new version for fixes to an existing build. When submitting a variant, explain what makes it worth a separate entry. Avoid uploading batches of near-identical designs."
                 }
 
                 h2 class={ (SECTION_TITLE) " mt-8 mb-2" } { "Report a problem" }
