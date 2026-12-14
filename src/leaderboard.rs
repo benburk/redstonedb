@@ -1557,12 +1557,12 @@ mod tests {
         let others =
             ["d", "e", "f"].map(|id| build(id, 16, None, Some(3), 100));
         let [a, b, c] = &originals;
-        let [d, e, f] = &others;
-        assert!(records(&[a, b, c, d, &stack]).is_empty());
-        let sparse = records(&[a, b, d, e, f, &stack]);
+        let [wide_one, wide_two, wide_three] = &others;
+        assert!(records(&[a, b, c, wide_one, &stack]).is_empty());
+        let sparse = records(&[a, b, wide_one, wide_two, wide_three, &stack]);
         assert_eq!(sparse.len(), 1);
         assert_eq!(sparse[0].field[0].specs.width, Some(16));
-        let full = records(&[a, b, c, d, e, &stack]);
+        let full = records(&[a, b, c, wide_one, wide_two, &stack]);
         assert_eq!(full.len(), 1);
         assert_eq!(full[0].holders[0].id, "stack");
     }

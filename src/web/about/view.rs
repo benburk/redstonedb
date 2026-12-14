@@ -185,8 +185,7 @@ pub fn recognized(viewer: Option<&User>) -> Markup {
                         li { "A looser class's board takes the tighter classes' builds too, so a 2-wide stackable gate can hold the smallest 4-wide stackable record; if it holds the 2-wide one as well, it's listed once, as 2-wide." }
                         li { "Builds whose inputs are interleaved, A's and B's bits taking turns along one row, compete on their own boards, or with the rest when you ask for both." }
                         li { "A category needs 5 eligible public builds before it can award records. Each fastest or smallest board needs 3 eligible builds, including two with no credited authors in common. Both must have author credits. Automatic stacks can win but don’t count toward either minimum." }
-                        li { "Unsynced builds can win overall and you can filter for them. Only synced builds have a separate timing constraint for records." }
-                        li { "Each tag or latency has to change who's first. Most 8-bit adders are 3-tick CCAs, so there's no fastest CCA, but there is a smallest 3-tick adder." }
+                        li { "Each tag or latency has to change who's first. Synced can earn a separate record. Unsynced stays available as a filter, and unsynced builds can win overall." }
                         li { "Boards of the same builds with the same first place are one record, named for its pitch class first, then its design, then its latency: the smallest 1-bit 2-wide stackable adder, not the smallest 6-tick 1-bit adder, when those boards rank the same adders." }
                         li { "Fastest counts only when speed decides it. When builds tie on ticks, the record is the smallest at that latency." }
                     }
