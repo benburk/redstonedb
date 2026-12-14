@@ -1084,7 +1084,8 @@ pub fn in_sentence(name: &str) -> String {
 /// measures, a board of theirs narrows to one pitch class at most, and
 /// they are measured as its [`Ruler`] says. An interleaved build competes
 /// only on a board narrowed to `interleaved_inputs`, and only one is. Its
-/// first place is a record when the board ranks two or more builds, and
+/// first place is a record when the category has five eligible originals,
+/// the board is contested, and
 ///
 /// - its traits each change who is first, so no board with one fewer has
 ///   the same first place: a design nearly every fast build has makes no
@@ -1105,12 +1106,20 @@ pub fn records<'a>(builds: &[&'a Build]) -> Vec<Record<'a>> {
     type Base<'a> = (&'a str, Vec<i64>, State, bool);
     let mut bases: BTreeMap<Base, (Vec<Measure>, Vec<&Build>)> =
         BTreeMap::new();
-    for &s in builds.iter().filter(|s| s.kind().is_some() && s.ranks()) {
+    let mut participation: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    for &s in builds.iter().filter(|s| {
+        s.entry.visibility == crate::build::Visibility::Public
+            && s.kind().is_some()
+            && s.ranks()
+    }) {
         let Some(values) = ranked_values(s) else {
             continue;
         };
         let (measures, values): (Vec<Measure>, Vec<i64>) =
             values.into_iter().unzip();
+        if s.stacked_from.is_none() {
+            participation.entry(&s.category).or_default().insert(&s.id);
+        }
         bases
             .entry((&s.category, values, State::of(s), s.signed_multiplier()))
             .or_insert_with(|| (measures, Vec::new()))
@@ -1119,6 +1128,9 @@ pub fn records<'a>(builds: &[&'a Build]) -> Vec<Record<'a>> {
     }
     let mut records = Vec::new();
     for ((category, values, logic, signed), (measures, base)) in &bases {
+        if participation.get(category).is_none_or(|ids| ids.len() < 5) {
+            continue;
+        }
         let logic_named = bases.keys().any(|(c, v, l, sign)| {
             c == category && v == values && sign == signed && l != logic
         });
@@ -1226,10 +1238,46 @@ fn tighter(tight: &str, loose: &str) -> bool {
     }
 }
 
+/// Three original builds must compete, including two with no shared
+/// author. A team competing only against its own members does not qualify.
+/// Automatic stacks stay in the field and can win.
+fn contested(base: &[&Build], ranked: &[usize]) -> bool {
+    if ranked.len() < 3 {
+        return false;
+    }
+    let originals: BTreeMap<_, _> = ranked
+        .iter()
+        .map(|&i| base[i])
+        .filter(|s| s.stacked_from.is_none())
+        .map(|s| (&s.id, &s.credits.authors))
+        .collect();
+    if originals.len() < 3 {
+        return false;
+    }
+    let teams: Vec<BTreeSet<_>> = originals
+        .values()
+        .map(|authors| {
+            authors
+                .iter()
+                .map(|name| name.trim())
+                .filter(|name| !name.is_empty())
+                .map(str::to_ascii_lowercase)
+                .collect()
+        })
+        .filter(|team: &BTreeSet<_>| !team.is_empty())
+        .collect();
+    teams
+        .iter()
+        .enumerate()
+        .any(|(i, team)| teams[..i].iter().any(|other| team.is_disjoint(other)))
+}
+
+/// Unsynced builds compete in the open field, without a separate record.
 /// Signedness already splits the field, so it costs no optional trait.
 fn record_traits(s: &Build, tags: &[Tag]) -> BTreeSet<Trait> {
     let signed = s.signed_multiplier();
     tags.iter()
+        .filter(|tag| tag.name != tag::UNSYNCED)
         .filter(|tag| !signed || tag.name != Flag::SIGNED)
         .map(|tag| Trait::Tag(tag.name.clone()))
         .chain(s.specs.latency.map(Trait::Ticks))
@@ -1295,7 +1343,7 @@ fn records_of<'a>(base: &[&'a Build]) -> Vec<Found<'a>> {
                 continue;
             }
             let ranked = field(wanted, rank);
-            if ranked.len() < 2 {
+            if !contested(base, &ranked) {
                 continue;
             }
             let first = firsts(wanted, &ranked, rank);
@@ -1472,6 +1520,103 @@ mod tests {
     }
 
     #[test]
+    fn records_need_five_eligible_builds_and_three_on_the_board() {
+        use crate::build::Visibility;
+        let mut builds = ["a", "b", "c", "d", "e"]
+            .map(|id| build(id, 8, None, Some(3), 100));
+        let count =
+            |items: &[Build]| records(&items.iter().collect::<Vec<_>>()).len();
+        builds[3].specs.width = Some(16);
+        builds[4].specs.width = Some(16);
+        assert_eq!(count(&builds[..4]), 0);
+        assert_eq!(count(&builds), 1);
+        for visibility in [Visibility::Private, Visibility::Unlisted] {
+            builds[4].entry.visibility = visibility;
+            assert_eq!(count(&builds), 0);
+        }
+        builds[4].entry.visibility = Visibility::Public;
+        builds[4].unaligned = true;
+        assert_eq!(count(&builds), 0);
+        builds[4].unaligned = false;
+        builds[2].specs.width = Some(32);
+        assert_eq!(count(&builds), 0);
+        builds[2].specs.width = Some(8);
+        builds[2].credits.authors.clear();
+        builds[1].credits.authors = vec!["A".into(), "helper".into()];
+        assert_eq!(count(&builds), 0);
+        builds[2].credits.authors.push("other".into());
+        assert_eq!(count(&builds), 1);
+    }
+
+    #[test]
+    fn automatic_stacks_can_win_without_qualifying_a_board() {
+        let mut stack = build("stack", 8, None, Some(3), 10);
+        stack.stacked_from = Some(1);
+        let originals =
+            ["a", "b", "c"].map(|id| build(id, 8, None, Some(3), 100));
+        let others =
+            ["d", "e", "f"].map(|id| build(id, 16, None, Some(3), 100));
+        let [a, b, c] = &originals;
+        let [d, e, f] = &others;
+        assert!(records(&[a, b, c, d, &stack]).is_empty());
+        let sparse = records(&[a, b, d, e, f, &stack]);
+        assert_eq!(sparse.len(), 1);
+        assert_eq!(sparse[0].field[0].specs.width, Some(16));
+        let full = records(&[a, b, c, d, e, &stack]);
+        assert_eq!(full.len(), 1);
+        assert_eq!(full[0].holders[0].id, "stack");
+    }
+
+    #[test]
+    fn unsynced_is_a_filter_but_only_synced_is_a_record_constraint() {
+        let adder = |id, synced, ticks, volume| {
+            let mut s = build(id, 8, None, Some(ticks), volume);
+            s.specs.synchronized = Some(synced);
+            s
+        };
+        let adders = [
+            adder("open", false, 4, 10),
+            adder("b", false, 5, 60),
+            adder("c", false, 6, 70),
+            adder("fast", true, 3, 40),
+            adder("small", true, 7, 20),
+            adder("f", true, 8, 50),
+        ];
+        let all: Vec<_> = adders.iter().collect();
+        let filtered =
+            board(&all, &Wanted::parse("tags=unsynced"), &[Measure::Width]);
+        assert_eq!(filtered.builds.len(), 3);
+        assert!(
+            filtered
+                .builds
+                .iter()
+                .all(|s| s.specs.synchronized == Some(false))
+        );
+        let found = records(&all);
+        assert!(
+            found
+                .iter()
+                .all(|r| r.tags.iter().all(|t| t.name != tag::UNSYNCED))
+        );
+        assert!(
+            found
+                .iter()
+                .any(|r| r.tags.is_empty() && r.holders[0].id == "open")
+        );
+        assert!(
+            found
+                .iter()
+                .any(|r| r.tags.is_empty() && r.holders[0].id == "fast")
+        );
+        assert!(
+            found
+                .iter()
+                .any(|r| r.tags.iter().any(|t| t.name == tag::SYNCED)
+                    && r.holders[0].id == "small")
+        );
+    }
+
+    #[test]
     fn signed_multipliers_have_their_own_boards_and_records() {
         let multiplier = |id, size, signed| {
             let mut s = build(id, 8, None, Some(3), size);
@@ -1487,8 +1632,10 @@ mod tests {
         let builds = [
             multiplier("a", 20, false),
             multiplier("b", 30, false),
+            multiplier("c", 40, false),
             multiplier("x", 10, true),
             multiplier("y", 12, true),
+            multiplier("z", 15, true),
         ];
         let all: Vec<_> = builds.iter().collect();
         let found = records(&all);
@@ -1502,7 +1649,7 @@ mod tests {
             };
             assert_eq!(record.holders[0].id, if signed { "x" } else { "a" });
             let ranked = board(&all, &wanted, &[Measure::Width]);
-            assert_eq!(ranked.builds.len(), 2);
+            assert_eq!(ranked.builds.len(), 3);
             assert!(
                 ranked
                     .builds
@@ -1511,8 +1658,8 @@ mod tests {
                     .all(|s| s.signed_multiplier() == signed)
             );
         }
-        let only = board(&all[2..], &Wanted::default(), &[Measure::Width]);
-        assert_eq!(only.builds.len(), 2);
+        let only = board(&all[3..], &Wanted::default(), &[Measure::Width]);
+        assert_eq!(only.builds.len(), 3);
         assert_eq!(only.tags, [Flag::SIGNED]);
     }
 
@@ -1527,8 +1674,10 @@ mod tests {
         let adders = [
             interleaved("p", 10),
             interleaved("q", 12),
+            interleaved("r", 14),
             build("a", 1, None, Some(3), 20),
             build("b", 1, None, Some(3), 30),
+            build("c", 1, None, Some(3), 40),
         ];
         let builds: Vec<&Build> = adders.iter().collect();
         let found: Vec<(String, Vec<&str>)> = records(&builds)
@@ -1652,6 +1801,7 @@ mod tests {
             stacking(2, 2, build("b", 8, None, Some(4), 200)),
             stacking(8, 8, build("c", 8, None, Some(5), 300)),
             stacking(2, 2, build("d", 8, None, Some(6), 400)),
+            stacking(2, 2, build("e", 8, None, Some(7), 500)),
         ];
         let builds: Vec<&Build> = adders.iter().collect();
         let names: Vec<String> =
@@ -1691,6 +1841,8 @@ mod tests {
             build("x", 1, None, Some(4), 50),
             stacking(build("a", 1, None, Some(6), 100)),
             stacking(build("c", 1, None, Some(6), 150)),
+            stacking(build("d", 1, None, Some(6), 200)),
+            build("other", 2, None, Some(4), 50),
         ];
         assert_eq!(
             names(&adders),
@@ -1704,6 +1856,8 @@ mod tests {
             build("x", 1, None, Some(4), 50),
             build("a", 1, ripple, Some(6), 100),
             build("c", 1, ripple, Some(6), 150),
+            build("d", 1, ripple, Some(6), 200),
+            build("other", 2, None, Some(4), 50),
         ];
         assert_eq!(
             names(&adders),
@@ -1713,6 +1867,8 @@ mod tests {
             build("x", 1, None, Some(4), 50),
             stacking(build("a", 1, ripple, Some(6), 100)),
             stacking(build("c", 1, ripple, Some(6), 150)),
+            stacking(build("d", 1, ripple, Some(6), 200)),
+            build("other", 2, None, Some(4), 50),
         ];
         assert_eq!(
             names(&adders),
@@ -1746,6 +1902,8 @@ mod tests {
         assert_eq!(ids(&smallest), [(1, "eight"), (2, "one")]);
         let size = board.ruler.size(smallest[0].1);
         assert_eq!((size.blocks, size.bits), (3 * 19 * 7, 8));
+        let more = ["a", "b", "c"].map(|id| register(id, 1, (4, 12, 4)));
+        let all: Vec<_> = all.into_iter().chain(&more).collect();
         let names: Vec<String> =
             records(&all).iter().map(Record::name).collect();
         assert_eq!(names, ["Smallest register"]);
@@ -1763,6 +1921,8 @@ mod tests {
             gate("wide", 1, (3, 5, 4), 3, &[(4, 0, 4)]),
             gate("high", 1, (2, 3, 5), 3, &[(0, 4, 4)]),
             gate("tall", 1, (3, 3, 5), 3, &[(0, 4, 4)]),
+            gate("taller", 1, (4, 3, 5), 3, &[(0, 4, 4)]),
+            gate("long", 1, (2, 5, 6), 3, &[(2, 0, 2)]),
         ];
         let builds: Vec<&Build> = gates.iter().collect();
         let found: Vec<(String, Vec<&str>)> = records(&builds)
@@ -1791,6 +1951,8 @@ mod tests {
             gate("tiny", 1, (1, 3, 3), 3, &[]),
             gates[0].clone(),
             gates[2].clone(),
+            gate("wider", 1, (4, 6, 6), 3, &[(4, 0, 4)]),
+            gate("plain", 1, (4, 5, 6), 3, &[]),
         ];
         let builds: Vec<&Build> = gates.iter().collect();
         let found: Vec<(String, Vec<&str>)> = records(&builds)
@@ -1882,7 +2044,10 @@ mod tests {
             stacking: Vec::new(),
             widened: Vec::new(),
             stacked_from: None,
-            credits: Credits::default(),
+            credits: Credits {
+                authors: vec![id.to_owned()],
+                ..Credits::default()
+            },
             built_on: None,
             flags: Vec::new(),
             description: None,
@@ -2026,13 +2191,18 @@ mod tests {
         ]
     }
 
-    /// Records are first places on boards of two or more builds, each
+    /// Records are first places on contested boards, each
     /// trait changing who is first: a, first of all, is first of the CCAs
     /// too, so they make no record; of the CLAs, d is fastest and e
     /// smallest; and of the 4-tick builds, b is smallest.
     #[test]
     fn records_are_first_places_each_trait_changes() {
-        let adders = credited_adders();
+        let mut adders = credited_adders();
+        let mut f = build("f", 8, Some("carry_lookahead"), Some(7), 7800);
+        f.credits.authors = vec!["Bob".into()];
+        let mut g = build("g", 8, Some("carry_cancel"), Some(4), 1100);
+        g.credits.authors = vec!["Alex".into()];
+        adders.extend([f, g]);
         let builds: Vec<&Build> = adders.iter().collect();
         let records = records(&builds);
         let found: Vec<(String, Vec<&str>)> = records
@@ -2065,6 +2235,8 @@ mod tests {
             build("a", 8, None, Some(3), 900),
             build("b", 8, None, Some(3), 700),
             build("c", 8, None, Some(5), 400),
+            build("d", 8, None, Some(3), 1000),
+            build("e", 8, None, Some(6), 1000),
         ];
         let builds: Vec<&Build> = adders.iter().collect();
         let names: Vec<String> =
@@ -2095,6 +2267,9 @@ mod tests {
                 tags,
                 ..build("b", 8, None, Some(3), 700)
             },
+            build("c", 8, None, Some(3), 1000),
+            build("d", 8, None, Some(3), 1100),
+            build("e", 8, None, Some(3), 1200),
         ];
         let builds: Vec<&Build> = adders.iter().collect();
         let names: Vec<String> =

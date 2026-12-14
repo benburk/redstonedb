@@ -70,10 +70,10 @@ pub(crate) fn contested(records: &[Record]) -> Markup {
         section aria-labelledby="records" {
             h2 id="records" class={ (SECTION_TITLE) " mb-1" } { "Records" }
             p class="mb-2 max-w-prose text-meta text-muted" {
-                "First place on boards of two or more builds, each tag or latency changing who is first. Most authors first."
+                "Records require 5 eligible builds in the category and 3 on the board from at least 2 independent authors. Automatic stacks can win but don’t count toward these minimums."
             }
             @if shown.is_empty() {
-                p class="text-muted" { "No board has two builds yet." }
+                p class="text-muted" { "No boards meet the record requirements yet." }
             } @else {
                 (record_table(&shown, None))
                 (and_more(shown.len()))
