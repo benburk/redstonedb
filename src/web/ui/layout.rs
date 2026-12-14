@@ -222,6 +222,7 @@ fn sidebar(viewer: Option<&User>, current_path: &str) -> Markup {
                     (link("/about/recognized", icons::CHECK, "Build Analysis", current("/about/recognized")))
                     (link("/about/credits", icons::HEART, "Credits", current("/about/credits")))
                     @if viewer.is_some_and(User::can_delete) {
+                        (link("/reports", icons::FLAG, "Build reports", current("/reports")))
                         (link("/log", icons::ACTIVITY, "Moderation log", current("/log")))
                     }
                     @if viewer.is_some_and(User::is_admin) {

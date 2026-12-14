@@ -164,6 +164,102 @@ impl Site {
     }
 }
 
+#[tokio::test]
+async fn only_staff_can_review_visible_reports_and_the_first_decision_stands() {
+    let site = Site::start().await;
+    let owner = common::sign_in(&site.db, "1", "owner").await;
+    let mod_user = common::sign_in(&site.db, "2", "alex").await;
+    let admin = common::sign_in(&site.db, "3", "admin").await;
+    let reporter = common::sign_in(&site.db, "4", "steve").await;
+    User::set_role(&site.db, mod_user.id, Role::Mod)
+        .await
+        .unwrap();
+    User::set_role(&site.db, admin.id, Role::Admin)
+        .await
+        .unwrap();
+    let mods = site.session(&mod_user).await;
+    let admins = site.session(&admin).await;
+    let owners = site.session(&owner).await;
+    let id = site.adder(&owner).await;
+    for (by, reason) in [(reporter.id, "metadata"), (owner.id, "credit")] {
+        sqlx::query("INSERT INTO build_report(build_id,reporter,reason,details,created_at) VALUES(?,?,?,'Needs <review>','2026-12-10T12:00:00Z')")
+            .bind(&id).bind(by).bind(reason).execute(&site.db).await.unwrap();
+    }
+    let action = "/reports/1";
+    assert_eq!(
+        site.get("/reports", Some(&owners)).await.status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        site.form(action, &owners, "status=resolved").await.status(),
+        StatusCode::FORBIDDEN
+    );
+    let list = site
+        .get("/reports", Some(&mods))
+        .await
+        .text()
+        .await
+        .unwrap();
+    assert!(list.contains("2 matching reports"));
+    assert_eq!(list.matches("Edit build").count(), 1);
+    assert!(list.contains("Needs &lt;review&gt;"));
+    let filtered=site.get("/reports?reason=metadata&reporter=Steve&from=2026-12-10&to=2026-12-10",Some(&mods)).await.text().await.unwrap();
+    assert!(filtered.contains("1 matching report"));
+    assert!(!filtered.contains("/reports/2?"));
+    for visibility in [Visibility::Private, Visibility::Unlisted] {
+        builds::set_visibility(&site.db, &id, visibility)
+            .await
+            .unwrap();
+        let hidden = site
+            .get("/reports", Some(&mods))
+            .await
+            .text()
+            .await
+            .unwrap();
+        assert!(hidden.contains("No matching reports"));
+        assert!(!hidden.contains(&id));
+        assert!(!hidden.contains("Needs"));
+        assert_eq!(
+            site.form(action, &mods, "status=resolved").await.status(),
+            StatusCode::NOT_FOUND
+        );
+        let visible = site
+            .get("/reports", Some(&admins))
+            .await
+            .text()
+            .await
+            .unwrap();
+        assert!(visible.contains("2 matching reports"));
+    }
+    assert_eq!(
+        site.form(action, &admins, "status=dismissed")
+            .await
+            .status(),
+        StatusCode::SEE_OTHER
+    );
+    builds::set_visibility(&site.db, &id, Visibility::Public)
+        .await
+        .unwrap();
+    assert_eq!(
+        site.form(action, &mods, "status=resolved").await.status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        site.form("/reports/2", &mods, "status=resolved")
+            .await
+            .status(),
+        StatusCode::SEE_OTHER
+    );
+    let reviewed = site
+        .get("/reports?status=dismissed", Some(&mods))
+        .await
+        .text()
+        .await
+        .unwrap();
+    assert!(reviewed.contains("Reviewed by admin"));
+    assert!(reviewed.contains("1 matching report"));
+}
+
 /// Where a redirect sends the browser.
 fn location(response: &reqwest::Response) -> &str {
     response

@@ -34,6 +34,7 @@ mod leaderboard;
 mod limit;
 mod moderation;
 mod people;
+mod reports;
 mod schemati;
 mod submit;
 mod ui;
@@ -117,6 +118,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .merge(people::routes())
         .merge(account::routes())
         .merge(moderation::routes())
+        .merge(reports::routes())
         .merge(schemati::routes())
         .merge(about::routes())
         .fallback(fallback)
