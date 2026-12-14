@@ -587,9 +587,12 @@ document.addEventListener("submit", async (event) => {
   try {
     // Its attribute, as a field named `action` hides the property.
     const action = new URL(form.getAttribute("action") ?? "", location.href);
+    const fields = new FormData(form, submitter);
     response = await fetch(action, {
       method: "post",
-      body: new FormData(form, submitter),
+      body: form.enctype === "multipart/form-data"
+        ? fields
+        : new URLSearchParams(fields),
     });
   } catch {
     return asForms();
