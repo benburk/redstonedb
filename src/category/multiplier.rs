@@ -2,7 +2,8 @@
 //! stateless, or sequential with one control line, its calculate, pressed
 //! once its operands are set.
 
-use crate::simulate::{Rule, untested};
+use super::adder::sign_extended;
+use crate::simulate::{Reading, Rule, untested};
 use anyhow::Result;
 
 use crate::{
@@ -69,10 +70,20 @@ pub(super) fn spec(interface: &Interface) -> Result<Spec> {
         |case: &Case| case[0].wrapping_mul(case[1]).wrapping_add(case[2]);
     let mut bench = Bench::new(inputs, outputs, pattern);
     bench.press = calculate;
-    Ok(Spec {
-        bench,
-        kinds: vec![Kind::new(pattern, product)],
-    })
+    // Judge the same observations twice. Unsigned wins ties, including
+    // low-half products where the sign extension cannot reach the output.
+    let mut kinds = vec![Kind::new(pattern, product)];
+    if result > a.min(b) || widths.get(2).is_some_and(|&c| result > c) {
+        kinds.push(
+            Kind::new(&format!("{pattern}, signed"), move |case| {
+                let signed = |i: usize| sign_extended(case[i], widths[i]);
+                let c = if widths.len() == 3 { signed(2) } else { 0 };
+                (signed(0) * signed(1) + c).cast_unsigned()
+            })
+            .reading(Reading::SignedMultiplier),
+        );
+    }
+    Ok(Spec { bench, kinds })
 }
 
 /// A multiplier's test: its lone control line is named for its role,
@@ -81,3 +92,33 @@ pub(super) const MULTIPLIER: BySpec = BySpec::spec(|_, interface| {
     interface::name_lines(super::Kind::Multiplier.lines(), interface);
     spec(interface)
 });
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{interface::Bit, schem::Blocks};
+
+    #[test]
+    fn products_extend_each_operand_and_addend_at_its_own_width() {
+        let raw =
+            include_bytes!("../../tests/fixtures/mult-8-signed-booth.schem");
+        let mut ports = interface::read(&Blocks::read(raw).unwrap());
+        let full = spec(&ports).unwrap();
+        let case = [1, 128, 0];
+        assert_eq!((full.kinds[0].expected)(&case), 128);
+        let product = &full.kinds[1].expected;
+        assert_eq!(product(&case) & 0xffff, 0xff80);
+        assert_eq!(product(&[128, 128, 0]), 16384);
+        assert_eq!(product(&[255, 255, 0]), 1);
+        ports.outputs[0].bits.truncate(8);
+        assert_eq!(spec(&ports).unwrap().kinds.len(), 1);
+
+        ports.outputs[0].bits.resize(16, Bit::at([0; 3]));
+        let mut addend = ports.inputs[0].clone();
+        addend.bits.truncate(4);
+        ports.inputs.push(addend);
+        let fma = spec(&ports).unwrap();
+        // -2 × -3 + -1 = 5
+        assert_eq!((fma.kinds[1].expected)(&[254, 253, 15]), 5);
+    }
+}

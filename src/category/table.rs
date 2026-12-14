@@ -358,6 +358,7 @@ pub(super) const TABLE: [Facts; 40] = [
         logic: Some(Logic::Stateless),
         flags: &[
             flag("upper_product", "Upper product"),
+            flag("signed", "Signed"),
             flag("fma", "FMA (A×B+C)"),
         ],
         listed_as: "multipliers",

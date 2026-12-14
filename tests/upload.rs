@@ -335,3 +335,33 @@ fn an_adders_output_bit_past_its_operands_is_its_carry_out() {
         [(Some(Role::Output(0)), 10), (Some(Role::Status), 1)]
     );
 }
+
+/// mcdnldsmanager's radix-4 Booth multiplier, with contributions from
+/// Aminotreal and `BennyQBD`.
+/// <https://redstonedb.com/schematics/08bec4f697c0631d9df8e31b9a3b602d>
+#[tokio::test]
+#[ignore = "measures whole builds: just test-full"]
+async fn a_signed_multiplier_is_recognized_timed_and_ranked_on_upload() {
+    use app::{
+        ingest::results, simulate::Report, store::builds,
+        web::publish_suggested,
+    };
+    let db = common::database().await;
+    let user = common::sign_in(&db, "1", "steve").await;
+    let file = include_bytes!("fixtures/mult-8-signed-booth.schem");
+    let id = publish_suggested(&db, &user, file).await.unwrap().unwrap();
+    let s = builds::get(&db, &id).await.unwrap().unwrap();
+    assert_eq!(s.category, "multiplier");
+    assert_eq!(s.name(), "Signed 8x8=16 Multiplier");
+    assert!(s.file.conventional);
+    assert!(s.ranks(), "{:?}", s.unranked());
+    assert_eq!(s.logic(), Some(app::category::Logic::Stateful));
+    assert!(s.specs.latency.is_some());
+    assert!(s.specs.throughput.is_some());
+    let Some(Report::Ran(run)) = results::current(&db, &s).await.unwrap()
+    else {
+        panic!("expected stored multiplier results");
+    };
+    assert!(run.signed());
+    assert_eq!(run.wrong, 0);
+}

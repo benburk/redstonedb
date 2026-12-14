@@ -16,7 +16,7 @@ use crate::{
 /// off.
 pub const INVERTED: &str = "inverted";
 
-/// The flag of a comparator that reads its operands in two's complement.
+/// The flag of a comparator or multiplier that reads its operands in two's complement.
 pub const SIGNED: &str = "signed";
 
 /// The flag of a monostable that pulses as A turns off, not on.
@@ -150,10 +150,13 @@ impl Derived {
             self.specs.latency = Some(latency.max(0).into());
             self.specs.synchronized = Some(timing.synced);
         }
-        // A comparator's cases say whether it reads its operands signed.
+        // A comparator or multiplier can read its operands in two’s complement.
         if let Report::Ran(run) = report
             && run.wrong == 0
-            && category::behaviour(&s.category).test == Some(Test::GreaterThan)
+            && matches!(
+                category::behaviour(&s.category).test,
+                Some(Test::GreaterThan | Test::Multiplier)
+            )
         {
             self.flags.retain(|flag| flag != SIGNED);
             if run.signed() {

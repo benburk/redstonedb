@@ -249,6 +249,10 @@ fn a_multiplier_is_named_by_its_operands_and_product() {
     multiplier.flags = vec![flag("upper_product")];
     assert_eq!(multiplier.name(), "8x8=16 Multiplier");
     assert_eq!(multiplier.filename(), "8x8_16_Multiplier.schem");
+    multiplier.flags.push(flag("signed"));
+    assert_eq!(multiplier.name(), "Signed 8x8=16 Multiplier");
+    assert_eq!(multiplier.filename(), "Signed_8x8_16_Multiplier.schem");
+    multiplier.flags.pop();
     multiplier.flags.push(flag("fma"));
     assert_eq!(multiplier.name(), "8x8+8=16 Multiplier");
 }

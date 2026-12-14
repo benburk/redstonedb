@@ -171,6 +171,8 @@ pub enum Reading {
     /// Whether a greater-than comparator reads its operands in two's
     /// complement.
     GreaterThan { signed: bool },
+    /// A two's complement product, including the addend for a fused multiply-add.
+    SignedMultiplier,
     /// How many of A's bits turn a threshold on.
     Threshold { at_least: u32 },
     /// Whether an incrementer counts up, down, or either way.
@@ -239,9 +241,15 @@ impl Run {
         }
     }
 
-    /// Whether a greater-than comparator's cases read its operands signed.
+    /// Whether the simulation reads the operands in two's complement.
     pub fn signed(&self) -> bool {
-        matches!(self.reading, Some(Reading::GreaterThan { signed: true }))
+        matches!(
+            self.reading,
+            Some(
+                Reading::GreaterThan { signed: true }
+                    | Reading::SignedMultiplier
+            )
+        )
     }
 
     /// How many of A's bits turn on a threshold, as its cases found.

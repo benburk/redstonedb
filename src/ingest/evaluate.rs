@@ -138,6 +138,10 @@ fn evaluated_as(
     if let Report::Ran(run) = &mut report
         && run.wrong == 0
     {
+        // Signedness is known even if timing later runs out of budget.
+        if run.signed() {
+            found.flags.push(SIGNED.to_owned());
+        }
         match budget::measuring(|| found.measure(test, category, run)) {
             Ok(()) => {}
             Err(err) if budget::ran_out(&err) => {
@@ -295,9 +299,8 @@ impl Evaluation {
         }
     }
 
-    /// Takes the flags its `test`'s cases, `run`, and its `timing` show: a
-    /// comparator's whether it reads its operands signed, an ALU's its
-    /// operations and plain lines, a parity circuit's whether it is on for
+    /// Takes the flags its `test`'s cases, `run`, and its `timing` show: an
+    /// ALU's operations and plain lines, a parity circuit's whether it is on for
     /// an even number, and a monostable's pulse and whether it rests on or
     /// pulses as A turns off.
     fn flagged(
@@ -306,9 +309,6 @@ impl Evaluation {
         run: &Run,
         timing: &Timing,
     ) -> Result<()> {
-        if test == Test::GreaterThan && run.signed() {
-            self.flags.push(SIGNED.to_owned());
-        }
         if test == Test::Alu {
             self.flags = category::alu_flags(&self.prepared.blocks)?;
         }

@@ -288,7 +288,7 @@ fn comparison(
 }
 
 /// `n`, of `width` bits, read in two's complement.
-fn sign_extended(n: Value, width: usize) -> i128 {
+pub(super) fn sign_extended(n: Value, width: usize) -> i128 {
     let unused = Value::BITS as usize - width;
     (n << unused).cast_signed() >> unused
 }

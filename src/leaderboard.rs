@@ -17,6 +17,7 @@ use crate::{
         tag::{self, Kind, Tag},
     },
     category::{self, Flag, Logic, Measure, NO_DESIGN},
+    ingest::derive::SIGNED,
     interface::Orientation,
     simulate::Group,
     stack::PITCHES,
@@ -517,11 +518,25 @@ pub fn board<'a>(
     });
     let ticks = wanted.ticks;
     ranked.retain(|s| ticks.is_none_or(|t| s.specs.latency == Some(t)));
-    let tag_choices = tag_choices(&ranked, cells);
-    let tags = wanted.tags.clone();
+    let mut tag_choices = tag_choices(&ranked, cells);
+    // Keep the Signed toggle available before filtering, and select it
+    // automatically when there are no other multipliers to show.
+    let mut tags = wanted.tags.clone();
+    if !ranked.is_empty() && ranked.iter().all(|s| s.signed_multiplier()) {
+        tag_choices.retain(|choice| choice.value != SIGNED);
+        if !tags.iter().any(|t| t == SIGNED) {
+            tags.push(SIGNED.to_owned());
+        }
+    }
+    let signed = tags.iter().any(|t| t == SIGNED);
     let builds = ranked
         .into_iter()
         .filter(|s| {
+            if s.kind() == Some(category::Kind::Multiplier)
+                && signed != s.signed_multiplier()
+            {
+                return false;
+            }
             let own = ranked_tags(s);
             tags.iter().all(|t| own.iter().any(|tag| &tag.name == t))
         })
@@ -1088,7 +1103,7 @@ pub fn in_sentence(name: &str) -> String {
 /// design, then a latency, so `Smallest 2-wide stackable 1-bit adder`
 /// over `Smallest 6-tick 1-bit adder`.
 pub fn records<'a>(builds: &[&'a Build]) -> Vec<Record<'a>> {
-    type Base<'a> = (&'a str, Vec<i64>, State);
+    type Base<'a> = (&'a str, Vec<i64>, State, bool);
     let mut bases: BTreeMap<Base, (Vec<Measure>, Vec<&Build>)> =
         BTreeMap::new();
     for &s in builds.iter().filter(|s| s.kind().is_some() && s.ranks()) {
@@ -1098,16 +1113,16 @@ pub fn records<'a>(builds: &[&'a Build]) -> Vec<Record<'a>> {
         let (measures, values): (Vec<Measure>, Vec<i64>) =
             values.into_iter().unzip();
         bases
-            .entry((&s.category, values, State::of(s)))
+            .entry((&s.category, values, State::of(s), s.signed_multiplier()))
             .or_insert_with(|| (measures, Vec::new()))
             .1
             .push(s);
     }
     let mut records = Vec::new();
-    for ((category, values, logic), (measures, base)) in &bases {
-        let logic_named = bases
-            .keys()
-            .any(|(c, v, l)| c == category && v == values && l != logic);
+    for ((category, values, logic, signed), (measures, base)) in &bases {
+        let logic_named = bases.keys().any(|(c, v, l, sign)| {
+            c == category && v == values && sign == signed && l != logic
+        });
         records.extend(records_of(base).into_iter().map(|found| {
             Record {
                 category,
@@ -1212,6 +1227,16 @@ fn tighter(tight: &str, loose: &str) -> bool {
     }
 }
 
+/// Signedness already splits the field, so it costs no optional trait.
+fn record_traits(s: &Build, tags: &[Tag]) -> BTreeSet<Trait> {
+    let signed = s.signed_multiplier();
+    tags.iter()
+        .filter(|tag| !signed || tag.name != SIGNED)
+        .map(|tag| Trait::Tag(tag.name.clone()))
+        .chain(s.specs.latency.map(Trait::Ticks))
+        .collect()
+}
+
 /// The records of `base`, one category's builds of one value of each of
 /// its measures and one state; see [`records`].
 fn records_of<'a>(base: &[&'a Build]) -> Vec<Found<'a>> {
@@ -1220,16 +1245,12 @@ fn records_of<'a>(base: &[&'a Build]) -> Vec<Found<'a>> {
     };
     let group = group_of(&first.category);
     let interleaved = Trait::Tag(tag::INTERLEAVED_INPUTS.to_owned());
+    let signed = first.signed_multiplier();
     let tags: Vec<Vec<Tag>> = base.iter().map(|s| ranked_tags(s)).collect();
-    let traits: Vec<BTreeSet<Trait>> = base
+    let traits: Vec<_> = base
         .iter()
         .zip(&tags)
-        .map(|(s, tags)| {
-            tags.iter()
-                .map(|tag| Trait::Tag(tag.name.clone()))
-                .chain(s.specs.latency.map(Trait::Ticks))
-                .collect()
-        })
+        .map(|(s, tags)| record_traits(s, tags))
         .collect();
     let boards = boards(&traits, group);
     let ruler = |wanted: &BTreeSet<Trait>| Ruler::of(group, classes_in(wanted));
@@ -1300,7 +1321,10 @@ fn records_of<'a>(base: &[&'a Build]) -> Vec<Found<'a>> {
             }
             let named = tags[first[0]]
                 .iter()
-                .filter(|tag| wanted.contains(&Trait::Tag(tag.name.clone())))
+                .filter(|tag| {
+                    (signed && tag.name == SIGNED)
+                        || wanted.contains(&Trait::Tag(tag.name.clone()))
+                })
                 .cloned()
                 .collect();
             found.push(Found {
@@ -1446,6 +1470,51 @@ mod tests {
         let only = board(&all[..1], &Wanted::default(), &[Measure::Width]);
         assert_eq!(only.inputs, Inputs::Interleaved);
         assert_eq!(only.builds.len(), 1);
+    }
+
+    #[test]
+    fn signed_multipliers_have_their_own_boards_and_records() {
+        let multiplier = |id, size, signed| {
+            let mut s = build(id, 8, None, Some(3), size);
+            s.category = "multiplier".into();
+            if signed {
+                s.flags.push(Flag {
+                    name: SIGNED,
+                    label: "Signed",
+                });
+            }
+            s
+        };
+        let builds = [
+            multiplier("a", 20, false),
+            multiplier("b", 30, false),
+            multiplier("x", 10, true),
+            multiplier("y", 12, true),
+        ];
+        let all: Vec<_> = builds.iter().collect();
+        let found = records(&all);
+        assert_eq!(found.len(), 2);
+        for record in found {
+            let signed = record.tags.iter().any(|t| t.name == SIGNED);
+            let wanted = if signed {
+                Wanted::parse("tags=signed")
+            } else {
+                Wanted::default()
+            };
+            assert_eq!(record.holders[0].id, if signed { "x" } else { "a" });
+            let ranked = board(&all, &wanted, &[Measure::Width]);
+            assert_eq!(ranked.builds.len(), 2);
+            assert!(
+                ranked
+                    .builds
+                    .iter()
+                    .chain(&record.field)
+                    .all(|s| s.signed_multiplier() == signed)
+            );
+        }
+        let only = board(&all[2..], &Wanted::default(), &[Measure::Width]);
+        assert_eq!(only.builds.len(), 2);
+        assert_eq!(only.tags, [SIGNED]);
     }
 
     /// The smaller interleaved build makes no record among the split ones,

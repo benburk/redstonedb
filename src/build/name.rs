@@ -97,7 +97,12 @@ impl Build {
         } else {
             String::new()
         };
-        Some(format!("{width}x{width}{addend}={product}"))
+        let prefix = if self.signed_multiplier() {
+            "Signed "
+        } else {
+            ""
+        };
+        Some(format!("{prefix}{width}x{width}{addend}={product}"))
     }
 
     /// The width, design, and category, such as `8-bit Carry Lookahead
