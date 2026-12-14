@@ -1408,6 +1408,50 @@ async fn cache_thumbnail(site: &Site, id: &str, cookie: &str) {
 }
 
 #[tokio::test]
+async fn thumbnail_reloads_do_not_spend_the_search_allowance() {
+    let site = Site::start().await;
+    let owner = common::sign_in(&site.db, "1", "steve").await;
+    let cookie = site.session(&owner).await;
+    let id = site.adder(&owner).await;
+    app::ingest::jobs::complete(&site.db, &id).await.unwrap();
+    cache_thumbnail(&site, &id, &cookie).await;
+    let get = |path: &str| {
+        site.client
+            .get(format!("{}{path}", site.base))
+            .header("x-forwarded-for", "192.0.2.145")
+    };
+    let image = format!("/schematics/{id}/thumbnail.webp?v=1");
+    let first = get(&image).send().await.unwrap();
+    assert_eq!(first.status(), StatusCode::OK);
+    let tag = first.headers()[header::ETAG].clone();
+    // Two homepage loads exceed the 60-query burst, even on cache hits.
+    for _ in 0..96 {
+        let hit = get(&image)
+            .header(header::IF_NONE_MATCH, &tag)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(hit.status(), StatusCode::NOT_MODIFIED);
+    }
+    let search = || get("/builds?q=adder").send();
+    assert_eq!(search().await.unwrap().status(), StatusCode::OK);
+    for _ in 0..100 {
+        if search().await.unwrap().status() == StatusCode::TOO_MANY_REQUESTS {
+            for ext in ["webp", "png"] {
+                let retry =
+                    format!("/schematics/{id}/thumbnail.{ext}?v=1&retry=1");
+                assert_eq!(
+                    get(&retry).send().await.unwrap().status(),
+                    StatusCode::OK
+                );
+            }
+            return;
+        }
+    }
+    panic!("Search queries should still be rate limited");
+}
+
+#[tokio::test]
 async fn thumbnail_revalidation_follows_visibility_and_the_viewers_palette() {
     let site = Site::start().await;
     let owner = common::sign_in(&site.db, "1", "steve").await;

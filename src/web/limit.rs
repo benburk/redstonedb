@@ -10,7 +10,7 @@ use std::{
 };
 
 use axum::{
-    extract::{FromRequestParts, Request},
+    extract::{FromRequestParts, MatchedPath, Request},
     http::{StatusCode, header},
     middleware::Next,
     response::{IntoResponse, Response},
@@ -73,7 +73,20 @@ static BUCKETS: LazyLock<Mutex<Buckets>> = LazyLock::new(Mutex::default);
 /// Requests that came another way than through the proxy, with no
 /// address, aren't limited.
 pub(crate) async fn queries(request: Request, next: Next) -> Response {
-    if request.uri().query().is_none_or(str::is_empty) {
+    // A single listing can revalidate dozens of versioned images. Match
+    // only the two thumbnail routes, leaving all other queries limited.
+    if request.uri().query().is_none_or(str::is_empty)
+        || matches!(
+            request
+                .extensions()
+                .get::<MatchedPath>()
+                .map(MatchedPath::as_str),
+            Some(
+                "/schematics/{id}/thumbnail.webp"
+                    | "/schematics/{id}/thumbnail.png"
+            )
+        )
+    {
         return next.run(request).await;
     }
     let (mut parts, body) = request.into_parts();
