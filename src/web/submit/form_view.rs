@@ -5,7 +5,8 @@
 use maud::{Markup, html};
 
 use crate::{
-    build::{Visibility, tag::Tag},
+    account::User,
+    build::{Build, Visibility, tag::Tag},
     category::{self, Category, Logic},
     ingest::read::FromFile,
     interface::Orientation,
@@ -132,6 +133,7 @@ pub(crate) fn fields(
     f: &Form,
     choices: &Choices,
     derived: &FromFile,
+    editing: Option<(&User, &Build)>,
 ) -> Markup {
     html! {
         (category_fields(f, choices))
@@ -215,18 +217,35 @@ pub(crate) fn fields(
             }
             span id="description-help" class="message" { "Write @name to link a player by their in-game name." }
         }
+        (visibility_field(f, editing))
+    }
+}
+
+fn visibility_field(f: &Form, editing: Option<(&User, &Build)>) -> Markup {
+    let held = editing
+        .is_some_and(|(user, s)| s.entry.visibility_held && !user.moderates(s));
+    html! {
         label class="field" {
             span { "Visibility" }
-            select name="visibility" class="input" aria-describedby="visibility-help" {
+            select name="visibility" class="input" aria-describedby="visibility-help" disabled[held] {
                 @for visibility in Visibility::ALL {
-                    option value=(visibility.name()) selected[f.visibility == visibility.name()] {
+                    option value=(visibility.name()) selected[f.visibility == visibility.name()]
+                        disabled[editing.is_some_and(|(user, s)| !user.may_set_visibility(s, visibility))] {
                         (visibility.label())
                     }
                 }
             }
             span id="visibility-help" class="message" {
-                "Public builds appear in listings. Anyone with the link can open an unlisted build. Only the uploader and admins can open a private build."
+                @if held {
+                    "An admin can release the visibility hold. See your "
+                    a href="/notices" { "notices" } "."
+                } @else {
+                    "Public builds appear in listings. Anyone with the link can open an unlisted build. Only the uploader and admins can open a private build."
+                }
             }
+        }
+        @if editing.is_some_and(|(user, s)| user.moderates(s)) {
+            (crate::web::moderation::notices::reason_field("reason", None, &f.moderation_reason))
         }
     }
 }

@@ -15,7 +15,7 @@ use serde::Deserialize;
 use sqlx::SqlitePool;
 
 use crate::{
-    account::User,
+    account::{self, User},
     build::{Build, Visibility},
     ingest::{
         jobs,
@@ -26,7 +26,7 @@ use crate::{
     interface::problem::{Problem, Rule},
     schem::{self, Blocks},
     stack,
-    store::{builds, versions},
+    store::{builds, notices, versions},
     thumbnail,
     web::{
         app_state::AppState,
@@ -40,6 +40,7 @@ use crate::{
         error::AppError,
         extractors::{fixi::Fixi, session::SignedIn},
         href,
+        moderation::notices::reason,
         ui::cards,
     },
 };
@@ -393,6 +394,8 @@ pub struct Deleting {
     /// The listing its page was come to from, if any.
     #[serde(default)]
     next: String,
+    #[serde(default)]
+    reason: String,
 }
 
 /// Deletes a build, by its uploader, or a mod or admin: it is hidden, and
@@ -405,13 +408,19 @@ pub async fn delete(
     SignedIn(by): SignedIn,
     axum::Form(deleting): axum::Form<Deleting>,
 ) -> Result<Response, AppError> {
-    let s = builds::get_viewable(&state.db, &id, Some(&by))
+    let mut tx = state.db.begin_with("BEGIN IMMEDIATE").await?;
+    let by = User::get_by_id(&mut *tx, by.id)
         .await?
+        .ok_or(AppError::SignedOut)?;
+    let s = builds::get_in(&mut tx, &id)
+        .await?
+        .filter(|s| account::can_view(Some(&by), s))
         .ok_or(AppError::NotFound)?;
     if !by.may_delete(&s) {
         return Err(AppError::Forbidden);
     }
-    builds::delete(&state.db, &id, by.id).await?;
+    notices::delete_build(&mut tx, &by, &s, reason(&deleting.reason)).await?;
+    tx.commit().await?;
     tracing::info!(id, by = by.username, "deleted a build");
     let next = back::listing(&deleting.next).unwrap_or("/");
     Ok(Redirect::to(next).into_response())

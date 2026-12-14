@@ -1065,6 +1065,183 @@ async fn hidden_builds_can_be_bulk_edited_only_by_uploaders_and_admins() {
 }
 
 #[tokio::test]
+async fn staff_visibility_holds_protect_builds_until_admin_release() {
+    let site = Site::start().await;
+    let owner = common::sign_in(&site.db, "1", "steve").await;
+    let moderator = common::sign_in(&site.db, "2", "alex").await;
+    User::set_role(&site.db, moderator.id, Role::Mod)
+        .await
+        .unwrap();
+    let admin = common::sign_in(&site.db, "3", "herobrine").await;
+    User::set_role(&site.db, admin.id, Role::Admin)
+        .await
+        .unwrap();
+    let owners = site.session(&owner).await;
+    let mods = site.session(&moderator).await;
+    let admins = site.session(&admin).await;
+    let id = site.adder(&owner).await;
+    let edit = format!("/schematics/{id}/edit");
+
+    let hidden = site
+        .multipart(
+            &edit,
+            &mods,
+            &[
+                ("category", "adder"),
+                ("orientation", "horz"),
+                ("visibility", "private"),
+                ("reason", "  Verifying provenance  "),
+            ],
+        )
+        .await;
+    assert_eq!(hidden.status(), StatusCode::SEE_OTHER);
+    assert_eq!(location(&hidden), "/builds");
+    let visibility = [
+        ("category", "adder"),
+        ("orientation", "horz"),
+        ("visibility", "public"),
+    ];
+    assert_eq!(
+        site.multipart(&edit, &owners, &visibility).await.status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        bulk_edit(&site, &[&id], "visibility", "public", Some(&owners))
+            .await
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        site.delete(&id, &owners).await.status(),
+        StatusCode::FORBIDDEN
+    );
+    let mod_log = site.get("/log", Some(&mods)).await.text().await.unwrap();
+    assert!(!mod_log.contains(&id));
+    let admin_log = site.get("/log", Some(&admins)).await.text().await.unwrap();
+    assert!(admin_log.contains("Verifying provenance"));
+
+    assert_eq!(
+        site.get("/notices", None).await.status(),
+        StatusCode::SEE_OTHER
+    );
+    let other_inbox = site
+        .get("/notices", Some(&mods))
+        .await
+        .text()
+        .await
+        .unwrap();
+    assert!(!other_inbox.contains("Verifying provenance"));
+    let inbox = site.get("/notices", Some(&owners)).await;
+    assert_eq!(inbox.headers()[header::CACHE_CONTROL], "private, no-store");
+    let inbox = inbox.text().await.unwrap();
+    assert!(inbox.contains("Verifying provenance"));
+    assert!(inbox.contains(&id));
+    assert!(inbox.contains("Unread"));
+
+    let release = format!("/log/visibility/{id}/release");
+    assert_eq!(
+        site.form(&release, &mods, "").await.status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        site.form(&release, &admins, "reason=Verified")
+            .await
+            .status(),
+        StatusCode::SEE_OTHER
+    );
+    assert_eq!(
+        site.multipart(&edit, &owners, &visibility).await.status(),
+        StatusCode::SEE_OTHER
+    );
+
+    let read = site.form("/notices/read", &owners, "through=9999").await;
+    assert_eq!(read.status(), StatusCode::SEE_OTHER);
+    let inbox = site
+        .get("/notices", Some(&owners))
+        .await
+        .text()
+        .await
+        .unwrap();
+    assert!(inbox.contains("Verified"));
+    assert!(!inbox.contains("Unread"));
+}
+
+#[tokio::test]
+async fn staff_bulk_actions_and_restoration_send_notices() {
+    let site = Site::start().await;
+    let owner = common::sign_in(&site.db, "1", "steve").await;
+    let admin = common::sign_in(&site.db, "2", "alex").await;
+    User::set_role(&site.db, admin.id, Role::Admin)
+        .await
+        .unwrap();
+    let owners = site.session(&owner).await;
+    let admins = site.session(&admin).await;
+    let id = site.adder(&owner).await;
+    for body in [
+        format!(
+            "id={id}&action=visibility&visibility=unlisted&visibility_reason=Review+requested"
+        ),
+        format!(
+            "id={id}&action=visibility&visibility=public&visibility_reason=Review+complete"
+        ),
+        format!("id={id}&action=delete&delete_reason=Duplicate+entry"),
+    ] {
+        assert_eq!(
+            site.form("/builds/edit", &admins, &body).await.status(),
+            StatusCode::SEE_OTHER
+        );
+    }
+    assert_eq!(
+        site.form(&format!("/log/deletions/{id}/restore"), &admins, "")
+            .await
+            .status(),
+        StatusCode::SEE_OTHER
+    );
+    let stored = builds::get(&site.db, &id).await.unwrap().unwrap();
+    assert_eq!(stored.entry.visibility, Visibility::Public);
+    assert!(!stored.entry.visibility_held);
+    let inbox = site
+        .get("/notices", Some(&owners))
+        .await
+        .text()
+        .await
+        .unwrap();
+    for text in [
+        "Review requested",
+        "Review complete",
+        "Duplicate entry",
+        "Staff restored",
+    ] {
+        assert!(inbox.contains(text), "{text}");
+    }
+
+    assert_eq!(
+        site.form(
+            &format!("/schematics/{id}/delete"),
+            &admins,
+            "reason=Needs+correction"
+        )
+        .await
+        .status(),
+        StatusCode::SEE_OTHER
+    );
+    let log = site
+        .get("/log?show=deletions", Some(&admins))
+        .await
+        .text()
+        .await
+        .unwrap();
+    assert!(log.contains("Needs correction"));
+    let inbox = site
+        .get("/notices", Some(&owners))
+        .await
+        .text()
+        .await
+        .unwrap();
+    assert!(inbox.contains("Needs correction"));
+}
+
+#[tokio::test]
 async fn an_upload_restriction_blocks_bulk_publication_of_hidden_builds() {
     let site = Site::start().await;
     let owner = common::sign_in(&site.db, "1", "steve").await;

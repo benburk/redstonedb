@@ -19,6 +19,8 @@ pub struct Entry {
     /// How many people have favourited it.
     pub favorites: i64,
     pub visibility: Visibility,
+    /// Whether staff require an admin to release the visibility setting.
+    pub visibility_held: bool,
     /// Whether it was deleted, kept for an admin to restore; only the
     /// moderation log loads one.
     pub deleted: bool,

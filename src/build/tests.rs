@@ -193,6 +193,7 @@ fn only_a_mod_a_confirmed_author_or_the_uploader_may_edit() {
         avatar: None,
         role,
         upload_restriction: None,
+        unread_notices: false,
         minecraft_name: name.map(str::to_owned),
         minecraft_verified: verified,
         minecraft_uuid: None,

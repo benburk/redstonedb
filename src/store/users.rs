@@ -10,6 +10,7 @@ use crate::{
     recognize::palette::Palette,
 };
 
+#[derive(sqlx::FromRow)]
 struct Row {
     id: Uuid,
     discord_id: String,
@@ -18,6 +19,8 @@ struct Row {
     avatar: Option<String>,
     role: String,
     upload_restriction: Option<String>,
+    #[sqlx(default)]
+    unread_notices: bool,
     minecraft_name: Option<String>,
     minecraft_verified: bool,
     minecraft_uuid: Option<String>,
@@ -34,6 +37,7 @@ impl From<Row> for User {
             avatar: row.avatar,
             role: Role::parse(&row.role).unwrap_or(Role::User),
             upload_restriction: row.upload_restriction,
+            unread_notices: row.unread_notices,
             minecraft_name: row.minecraft_name,
             minecraft_verified: row.minecraft_verified,
             minecraft_uuid: row.minecraft_uuid,
@@ -47,15 +51,15 @@ impl User {
         db: E,
         id: Uuid,
     ) -> Result<Option<Self>, sqlx::Error> {
-        let row = sqlx::query_as!(
-            Row,
-            r#"SELECT id as "id: Uuid", discord_id, username, display_name,
-                avatar, role, minecraft_name,
-                minecraft_verified as "minecraft_verified: bool", minecraft_uuid,
-                created_at, upload_restriction
-             FROM user WHERE id = ?"#,
-            id
+        let row = sqlx::query_as::<_, Row>(
+            "SELECT id, discord_id, username, display_name,
+                avatar, role, minecraft_name, minecraft_verified, minecraft_uuid,
+                created_at, upload_restriction,
+                EXISTS (SELECT 1 FROM moderation_notice
+                        WHERE recipient_id = user.id AND unread) AS unread_notices
+             FROM user WHERE id = ?",
         )
+        .bind(id)
         .fetch_optional(db)
         .await?;
         Ok(row.map(User::from))
@@ -65,15 +69,15 @@ impl User {
         db: E,
         username: &str,
     ) -> Result<Option<Self>, sqlx::Error> {
-        let row = sqlx::query_as!(
-            Row,
-            r#"SELECT id as "id: Uuid", discord_id, username, display_name,
-                avatar, role, minecraft_name,
-                minecraft_verified as "minecraft_verified: bool", minecraft_uuid,
-                created_at, upload_restriction
-             FROM user WHERE username = ?"#,
-            username
+        let row = sqlx::query_as::<_, Row>(
+            "SELECT id, discord_id, username, display_name,
+                avatar, role, minecraft_name, minecraft_verified, minecraft_uuid,
+                created_at, upload_restriction,
+                EXISTS (SELECT 1 FROM moderation_notice
+                        WHERE recipient_id = user.id AND unread) AS unread_notices
+             FROM user WHERE username = ?",
         )
+        .bind(username)
         .fetch_optional(db)
         .await?;
         Ok(row.map(User::from))
@@ -83,16 +87,14 @@ impl User {
     pub async fn all<'e, E: SqliteExecutor<'e>>(
         db: E,
     ) -> Result<Vec<Self>, sqlx::Error> {
-        let rows = sqlx::query_as!(
-            Row,
-            r#"SELECT id as "id: Uuid", discord_id, username, display_name,
-                avatar, role, minecraft_name,
-                minecraft_verified as "minecraft_verified: bool", minecraft_uuid,
+        let rows = sqlx::query_as::<_, Row>(
+            "SELECT id, discord_id, username, display_name,
+                avatar, role, minecraft_name, minecraft_verified, minecraft_uuid,
                 created_at, upload_restriction
              FROM user WHERE id <> ?
-             ORDER BY role = 'user', role = 'mod', username"#,
-            REDSTONEDB
+             ORDER BY role = 'user', role = 'mod', username",
         )
+        .bind(REDSTONEDB)
         .fetch_all(db)
         .await?;
         Ok(rows.into_iter().map(User::from).collect())
@@ -131,15 +133,13 @@ impl User {
         )
         .execute(&mut *tx)
         .await?;
-        let row = sqlx::query_as!(
-            Row,
-            r#"SELECT id as "id: Uuid", discord_id, username, display_name,
-                avatar, role, minecraft_name,
-                minecraft_verified as "minecraft_verified: bool", minecraft_uuid,
+        let row = sqlx::query_as::<_, Row>(
+            "SELECT id, discord_id, username, display_name,
+                avatar, role, minecraft_name, minecraft_verified, minecraft_uuid,
                 created_at, upload_restriction
-             FROM user WHERE discord_id = ?"#,
-            profile.id
+             FROM user WHERE discord_id = ?",
         )
+        .bind(profile.id)
         .fetch_one(&mut *tx)
         .await?;
         tx.commit().await?;
@@ -253,6 +253,8 @@ impl User {
             .bind(reason)
             .execute(&mut *tx)
             .await?;
+            super::notices::record_upload_access(&mut tx, actor, id, reason)
+                .await?;
         }
         tx.commit().await?;
         Ok(true)

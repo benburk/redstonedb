@@ -28,6 +28,7 @@ pub enum Kind {
     RestrictUploads,
     /// Staff restored an account's upload access.
     RestoreUploads,
+    ReleaseVisibility,
 }
 
 impl Kind {
@@ -42,6 +43,7 @@ impl Kind {
             "restore" => Self::Restore,
             "restrict_uploads" => Self::RestrictUploads,
             "restore_uploads" => Self::RestoreUploads,
+            "release_visibility" => Self::ReleaseVisibility,
             _ => return None,
         })
     }
@@ -136,7 +138,7 @@ pub struct Event {
     pub schematic: Option<String>,
     /// The version uploaded or downloaded.
     pub version: Option<i64>,
-    /// A version's note, a download's kind, or the reason for a restriction.
+    /// A version's note, a download's kind, or a moderation reason.
     pub detail: Option<String>,
     /// For a version, the one it restores.
     pub restores: Option<i64>,
@@ -163,6 +165,7 @@ pub struct Page {
 }
 
 /// A row in the combined log. Only edits carry a JSON change list.
+#[derive(sqlx::FromRow)]
 struct Row {
     kind: String,
     at: String,
@@ -170,6 +173,7 @@ struct Row {
     build_id: Option<String>,
     version: Option<i64>,
     detail: Option<String>,
+    reason: Option<String>,
     restores: Option<i64>,
     edit: Option<i64>,
     account_id: Option<Uuid>,
@@ -186,9 +190,9 @@ impl Row {
                 .as_deref()
                 .and_then(|json| serde_json::from_str(json).ok())
                 .unwrap_or_default();
-            (None, changes)
+            (self.reason, changes)
         } else {
-            (self.detail, Vec::new())
+            (self.reason.or(self.detail), Vec::new())
         };
         Some(Event {
             edit: self.edit,
@@ -230,7 +234,7 @@ pub async fn page(
     });
     let user = search.user.trim();
     let uploader = search.uploader.trim();
-    let rows = sqlx::query_as!(Row,
+    let rows = sqlx::query_as::<_, Row>(
         r#"WITH events AS (
             SELECT 'signup' AS kind, created_at AS at, id AS user_id,
                 NULL AS build_id, NULL AS version, NULL AS detail,
@@ -255,42 +259,47 @@ pub async fn page(
             SELECT iif(reason IS NULL, 'restore_uploads', 'restrict_uploads'),
                 at, actor_id, NULL, NULL, reason, NULL, NULL, account_id, rowid
             FROM upload_restriction_event
+            UNION ALL
+            SELECT 'release_visibility', at, actor_id, build_id, NULL,
+                reason, NULL, NULL, NULL, id
+            FROM moderation_notice WHERE kind = 'release'
          ), matches AS (
-         SELECT events.*, count(*) OVER () AS total,
-                at || '/' || kind || '/' || printf('%019d', seq) AS cursor
+         SELECT events.*, coalesce(edit_notice.reason, deletion_notice.reason) AS reason,
+                count(*) OVER () AS total,
+                events.at || '/' || events.kind || '/' || printf('%019d', seq) AS cursor
          FROM events
          LEFT JOIN build b ON b.id = events.build_id
-         WHERE (?2 IS NULL OR kind = ?2 OR (?2 = 'upload' AND kind = 'version')
-                OR (?2 = 'delete' AND kind = 'restore')
-                OR (?2 = 'restrict_uploads' AND kind = 'restore_uploads'))
+         LEFT JOIN moderation_notice edit_notice ON edit_notice.edit_id = events.edit
+         LEFT JOIN moderation_notice deletion_notice ON deletion_notice.deletion_id = events.seq
+            AND events.kind IN ('delete', 'restore')
+         WHERE (?2 IS NULL OR events.kind = ?2 OR (?2 = 'upload' AND events.kind = 'version')
+                OR (?2 = 'delete' AND events.kind = 'restore')
+                OR (?2 = 'edit' AND events.kind = 'release_visibility')
+                OR (?2 = 'restrict_uploads' AND events.kind = 'restore_uploads'))
             AND (?3 OR events.build_id IS NULL OR b.visibility = 'public'
                  OR b.uploaded_by = ?4)
             AND (?5 = '' OR user_id = (SELECT id FROM user WHERE username = ?5 COLLATE NOCASE))
             AND (?6 = '' OR b.uploaded_by = (SELECT id FROM user WHERE username = ?6 COLLATE NOCASE))
-            AND (?7 = '' OR at >= ?7)
-            AND (?8 = '' OR substr(at, 1, 10) <= ?8)
+            AND (?7 = '' OR events.at >= ?7)
+            AND (?8 = '' OR substr(events.at, 1, 10) <= ?8)
          )
-         SELECT kind as "kind!: String", at as "at!: String",
-            user_id as "user_id?: Uuid", build_id as "build_id?: String",
-            version as "version?: i64", detail as "detail?: String",
-            restores as "restores?: i64", edit as "edit?: i64",
-            account_id as "account_id?: Uuid", total as "total!: i64",
-            cursor as "cursor!: String"
+         SELECT kind, at, user_id, build_id, version, detail, reason,
+            restores, edit, account_id, total, cursor
          FROM matches
          WHERE ?9 IS NULL OR cursor <= ?9
          ORDER BY cursor DESC
          LIMIT ?10"#,
-        REDSTONEDB,
-        kind,
-        admin,
-        viewer.id,
-        user,
-        uploader,
-        search.from,
-        search.to,
-        before,
-        fetch
     )
+    .bind(REDSTONEDB)
+    .bind(kind)
+    .bind(admin)
+    .bind(viewer.id)
+    .bind(user)
+    .bind(uploader)
+    .bind(&search.from)
+    .bind(&search.to)
+    .bind(before)
+    .bind(fetch)
     .fetch_all(db)
     .await?;
     let limit = usize::try_from(limit).unwrap_or_default();
@@ -318,21 +327,20 @@ pub async fn log_edit<'e, E: SqliteExecutor<'e>>(
     id: &str,
     user: Uuid,
     changes: &[Change],
-) -> Result<(), sqlx::Error> {
+) -> Result<Option<i64>, sqlx::Error> {
     if changes.is_empty() {
-        return Ok(());
+        return Ok(None);
     }
     let changes =
         serde_json::to_string(changes).expect("a list of changes is JSON");
-    sqlx::query!(
-        "INSERT INTO edit (build_id, user_id, changes) VALUES (?, ?, ?)",
-        id,
-        user,
-        changes
+    sqlx::query_scalar(
+        "INSERT INTO edit (build_id, user_id, changes) VALUES (?, ?, ?) RETURNING id",
     )
-    .execute(db)
-    .await?;
-    Ok(())
+    .bind(id)
+    .bind(user)
+    .bind(changes)
+    .fetch_optional(db)
+    .await
 }
 
 /// The build edit `id` was of and the details it changed; `None` for an

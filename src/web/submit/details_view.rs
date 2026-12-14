@@ -503,6 +503,10 @@ fn details_form(user: &User, page: &DetailsPage) -> Markup {
         ),
     };
     let blocked = blocked(page);
+    let editing = match &page.file {
+        File::Stored { s, .. } | File::Version { s, .. } => Some((user, *s)),
+        File::Upload { .. } => None,
+    };
     // An unverified build's specs are typed; form.js shows their fields,
     // and marks an upload so once its checks say it goes up unverified.
     let unverified = matches!(
@@ -536,7 +540,7 @@ fn details_form(user: &User, page: &DetailsPage) -> Markup {
                 }
                 File::Stored { .. } => {}
             }
-            (fields(page.form, page.choices, &page.derived))
+            (fields(page.form, page.choices, &page.derived, editing))
             // Only a mod or admin may name a tag not yet on the list.
             (tag_picker(&page.choices.tags, &page.form.tags, page.fixed, user.can_create_tags()))
             div class="flex flex-wrap items-center gap-x-4 gap-y-2" {

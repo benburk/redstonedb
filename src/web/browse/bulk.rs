@@ -8,12 +8,16 @@ use axum::{
 use crate::{
     account::{self, User},
     build::{Change, Visibility},
-    store::{activity, builds},
+    store::{
+        activity, builds,
+        notices::{self, BuildAction},
+    },
     web::{
         app_state::AppState,
         browse::query::HomeQuery,
         error::AppError,
         extractors::{fixi::Fixi, session::SignedIn},
+        moderation::notices::reason,
     },
 };
 
@@ -35,12 +39,18 @@ pub(super) async fn edit(
     let mut ids = Vec::new();
     let mut action = None;
     let mut visibility = None;
+    let mut delete_reason = None;
+    let mut visibility_reason = None;
+    let mut shared_reason = None;
     let mut next = HomeQuery::default();
     for (name, value) in form_urlencoded::parse(&body) {
         match name.as_ref() {
             "id" => ids.push(value),
             "action" => action = Some(value),
             "visibility" => visibility = Visibility::parse(&value),
+            "reason" => shared_reason = Some(value),
+            "delete_reason" => delete_reason = Some(value),
+            "visibility_reason" => visibility_reason = Some(value),
             "next" => {
                 if let Some((_, query)) = value.split_once('?') {
                     next = HomeQuery::parse(query);
@@ -55,6 +65,12 @@ pub(super) async fn edit(
         _ => None,
     }
     .ok_or_else(|| AppError::BadRequest("Choose a bulk action.".to_owned()))?;
+    let supplied_reason = match action {
+        Edit::Visibility(_) => visibility_reason,
+        Edit::Delete => delete_reason,
+    }
+    .or(shared_reason);
+    let reason = supplied_reason.as_deref().and_then(reason);
     ids.sort_unstable();
     ids.dedup();
     if ids.is_empty() {
@@ -98,10 +114,22 @@ pub(super) async fn edit(
                     from: Some(s.entry.visibility.name().to_owned()),
                     to: Some(to.name().to_owned()),
                 };
-                activity::log_edit(&mut *tx, &s.id, by.id, &[change]).await?;
+                if let Some(edit) =
+                    activity::log_edit(&mut *tx, &s.id, by.id, &[change])
+                        .await?
+                {
+                    notices::record_build(
+                        &mut tx,
+                        &by,
+                        &s,
+                        BuildAction::Visibility { to, edit },
+                        reason,
+                    )
+                    .await?;
+                }
             }
             Edit::Delete => {
-                builds::hide(&mut tx, &s.id, by.id, true).await?;
+                notices::delete_build(&mut tx, &by, &s, reason).await?;
             }
             Edit::Visibility(_) => {}
         }

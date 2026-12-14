@@ -3,6 +3,7 @@
 
 pub mod activity;
 pub mod builds;
+pub mod notices;
 pub mod players;
 pub mod results;
 pub mod sessions;

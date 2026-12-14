@@ -2,7 +2,7 @@
 //! it: its tags, flags, stacking, wider builds, and credits. Also the
 //! names credited, and the ids a prefix picks out.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use sqlx::{SqliteConnection, SqliteExecutor, SqlitePool};
 
@@ -60,6 +60,13 @@ pub(crate) async fn get_in(
     id: &str,
 ) -> Result<Option<Build>, sqlx::Error> {
     Ok(load(db, Some(ids_json(&[id])), false).await?.pop())
+}
+
+pub(crate) async fn get_with_deleted_in(
+    db: &mut SqliteConnection,
+    id: &str,
+) -> Result<Option<Build>, sqlx::Error> {
+    Ok(load(db, Some(ids_json(&[id])), true).await?.pop())
 }
 
 /// The build `id` when `viewer` can open it from a link.
@@ -158,6 +165,15 @@ async fn load(
     )
     .fetch_all(&mut *db)
     .await?;
+    let holds: HashSet<String> = sqlx::query_scalar(
+        "SELECT build_id FROM visibility_hold
+         WHERE ?1 IS NULL OR build_id IN (SELECT value FROM json_each(?1))",
+    )
+    .bind(only.as_deref())
+    .fetch_all(&mut *db)
+    .await?
+    .into_iter()
+    .collect();
     let mut tags = tags_by_schematic(db, only.as_deref()).await?;
     let mut flags = flags_by_schematic(db, only.as_deref()).await?;
     let mut stacking = stacking_by_schematic(db, only.as_deref()).await?;
@@ -230,6 +246,7 @@ async fn load(
                     downloads: row.downloads,
                     favorites: row.favorites,
                     visibility: row.visibility,
+                    visibility_held: holds.contains(&row.id),
                     deleted: row.deleted,
                 },
                 built_on: row.built_on,

@@ -8,6 +8,7 @@ use crate::{
     web::{
         browse::{bulk::MAX_EDITS, list_view::Listing, query::HomeQuery},
         build::bulk_download::MAX_BUILDS,
+        moderation::notices::reason_field,
         ui::{
             SECTION_TITLE,
             cards::{CARDS, card_with_control, cards, stacked_note},
@@ -22,6 +23,7 @@ pub(super) fn results(listing: &Listing, here: &HomeQuery) -> Markup {
         return cards(listing.shown, listing.noted, listing.viewing);
     };
     let edits = listing.shown.iter().any(|s| viewer.may_edit(s));
+    let staff_actions = listing.shown.iter().any(|s| viewer.moderates(s));
     let deletes = listing.shown.iter().any(|s| viewer.may_delete(s));
     html! {
         div {
@@ -48,8 +50,8 @@ pub(super) fn results(listing: &Listing, here: &HomeQuery) -> Markup {
                         class="btn btn-quiet text-danger" data-bulk-delete { "Delete selected" }
                 }
             }
-            @if edits { (visibility_dialog()) }
-            @if deletes { (delete_dialog()) }
+            @if edits { (visibility_dialog(staff_actions)) }
+            @if deletes { (delete_dialog(staff_actions)) }
         }
     }
 }
@@ -70,7 +72,7 @@ fn checkbox(s: &Build, viewer: &User) -> Markup {
     }
 }
 
-fn visibility_dialog() -> Markup {
+fn visibility_dialog(staff: bool) -> Markup {
     html! {
         dialog id="bulk-visibility" aria-labelledby="bulk-visibility-title"
             class="dialog w-full max-w-form" {
@@ -94,6 +96,9 @@ fn visibility_dialog() -> Markup {
                         }
                     }
                 }
+                @if staff {
+                    (reason_field("visibility_reason", Some("build-selection"), ""))
+                }
                 div class="flex items-center gap-4" {
                     button type="submit" form="build-selection" name="action" value="visibility"
                         fx-action="/builds/edit" fx-method="post" fx-target="#listing"
@@ -105,13 +110,16 @@ fn visibility_dialog() -> Markup {
     }
 }
 
-fn delete_dialog() -> Markup {
+fn delete_dialog(staff: bool) -> Markup {
     html! {
         dialog id="bulk-delete" aria-labelledby="bulk-delete-title"
             class="dialog w-full max-w-form" {
             div class="flex flex-col gap-4" {
                 h2 id="bulk-delete-title" class=(SECTION_TITLE) { "Delete selected builds?" }
                 p { "They are taken off the site. An admin can restore them." }
+                @if staff {
+                    (reason_field("delete_reason", Some("build-selection"), ""))
+                }
                 div class="flex items-center gap-4" {
                     button type="submit" form="build-selection" name="action" value="delete"
                         class="btn btn-danger" { "Delete builds" }

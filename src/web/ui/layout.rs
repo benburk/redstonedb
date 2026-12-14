@@ -201,6 +201,15 @@ fn sidebar(viewer: Option<&User>, current_path: &str) -> Markup {
                                     span class="truncate" { (user.name()) }
                                 }
                             }
+                            li {
+                                a href="/notices" aria-current=[current("/notices")] class=(SIDEBAR_LINK) {
+                                    (icon(icons::BELL, SIDEBAR_ICON))
+                                    span { "Notices" }
+                                    @if user.unread_notices {
+                                        span class="ml-auto text-meta text-brand" { "Unread" }
+                                    }
+                                }
+                            }
                         }
                     }
                 }

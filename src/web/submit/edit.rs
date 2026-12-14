@@ -10,7 +10,7 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use sqlx::SqlitePool;
 
 use crate::{
-    account::User,
+    account::{self, User},
     build::{self, Build, Prepared, Ready, Visibility},
     category::{self, Category},
     ingest::{
@@ -20,6 +20,7 @@ use crate::{
     schem::Blocks,
     store::{
         activity, builds,
+        notices::{self, BuildAction},
         versions::{self, Replacing},
     },
     web::{
@@ -30,6 +31,7 @@ use crate::{
             session::{SignedIn, Uploader},
         },
         href,
+        moderation::notices::reason,
         submit::{
             analysis,
             details_view::{File, Reply},
@@ -166,7 +168,15 @@ pub async fn save(
         restores: None,
     };
     let version = new_prepared.map(|prepared| (prepared, how));
-    let added = store_edit(db, &user, &s, &ready, version).await?;
+    let added = store_edit(
+        db,
+        &user,
+        &s,
+        &ready,
+        version,
+        reason(&form.moderation_reason),
+    )
+    .await?;
     if let (Some(added), Some(checked)) = (added, &checked) {
         versions::set_uploaded(db, &id, added, &checked.uploaded).await?;
         tracing::info!(id, by = user.username, ip, "new version");
@@ -200,6 +210,7 @@ async fn store_edit(
     s: &Build,
     ready: &Ready,
     version: Option<(&Prepared, Replacing<'_>)>,
+    reason: Option<&str>,
 ) -> Result<Option<i64>, AppError> {
     let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
     let user = User::get_by_id(&mut *tx, user.id)
@@ -207,22 +218,29 @@ async fn store_edit(
         .ok_or(AppError::SignedOut)?;
     let current = builds::get_in(&mut tx, &s.id)
         .await?
+        .filter(|s| account::can_view(Some(&user), s))
         .ok_or(AppError::NotFound)?;
     if !user.may_edit(&current) {
         return Err(AppError::Forbidden);
     }
-    if ready
-        .details
-        .visibility
-        .is_some_and(|v| !user.may_set_visibility(&current, v))
-    {
-        return Err(AppError::UploadRestricted);
-    }
+    check_visibility(&user, &current, ready.details.visibility)?;
     builds::set_details_in(&mut tx, &s.id, ready).await?;
     // Log just the details changed, before the new file changes its facts.
     if let Some(after) = builds::get_in(&mut tx, &s.id).await? {
         let changed = build::changed(&current, &after);
-        activity::log_edit(&mut *tx, &s.id, user.id, &changed).await?;
+        let edit =
+            activity::log_edit(&mut *tx, &s.id, user.id, &changed).await?;
+        let to = after.entry.visibility;
+        if let Some(edit) = edit.filter(|_| current.entry.visibility != to) {
+            notices::record_build(
+                &mut tx,
+                &user,
+                &current,
+                BuildAction::Visibility { to, edit },
+                reason,
+            )
+            .await?;
+        }
     }
     let added = match version {
         Some((prepared, how)) => {
@@ -425,6 +443,20 @@ async fn version_kept(
     Ok(None)
 }
 
+fn check_visibility(
+    user: &User,
+    s: &Build,
+    visibility: Option<Visibility>,
+) -> Result<(), AppError> {
+    if visibility.is_some_and(|v| !user.may_set_visibility(s, v)) {
+        if s.entry.visibility_held && !user.moderates(s) {
+            return Err(AppError::Forbidden);
+        }
+        return Err(AppError::UploadRestricted);
+    }
+    Ok(())
+}
+
 /// Checks the edited details. A waiting new version is what the stacking
 /// must fit.
 async fn ready_details(
@@ -438,12 +470,7 @@ async fn ready_details(
         Ok(given) => given,
         Err(message) => return Ok(Err(message)),
     };
-    if given
-        .visibility
-        .is_some_and(|v| !user.may_set_visibility(s, v))
-    {
-        return Err(AppError::UploadRestricted);
-    }
+    check_visibility(user, s, given.visibility)?;
     let categories = Category::all();
     let same = Category::name_of(&categories, &form.category) == s.category;
     // Its details saved alone, under its category, leave it as verified as

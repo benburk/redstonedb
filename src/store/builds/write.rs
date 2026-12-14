@@ -577,7 +577,7 @@ pub async fn delete(
     by: uuid::Uuid,
 ) -> Result<bool, sqlx::Error> {
     let mut tx = db.begin().await?;
-    let changed = hide(&mut tx, id, by, true).await?;
+    let changed = hide(&mut tx, id, by, true).await?.is_some();
     tx.commit().await?;
     Ok(changed)
 }
@@ -590,19 +590,19 @@ pub async fn undelete(
     by: uuid::Uuid,
 ) -> Result<bool, sqlx::Error> {
     let mut tx = db.begin().await?;
-    let changed = hide(&mut tx, id, by, false).await?;
+    let changed = hide(&mut tx, id, by, false).await?.is_some();
     tx.commit().await?;
     Ok(changed)
 }
 
 /// Deletes build `id`, or restores it when `hidden` is false, logging it
-/// for `by` when that changed anything.
+/// for `by` when that changed anything. Returns the log entry's id.
 pub(crate) async fn hide(
     db: &mut SqliteConnection,
     id: &str,
     by: uuid::Uuid,
     hidden: bool,
-) -> Result<bool, sqlx::Error> {
+) -> Result<Option<i64>, sqlx::Error> {
     let changed = sqlx::query!(
         "UPDATE build
          SET deleted_at = iif(?2, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), NULL)
@@ -614,19 +614,18 @@ pub(crate) async fn hide(
     .await?
     .rows_affected()
         > 0;
-    if changed {
-        let restored = !hidden;
-        sqlx::query!(
-            "INSERT INTO deletion (build_id, user_id, restored)
-             VALUES (?, ?, ?)",
-            id,
-            by,
-            restored
-        )
-        .execute(db)
-        .await?;
+    if !changed {
+        return Ok(None);
     }
-    Ok(changed)
+    sqlx::query_scalar(
+        "INSERT INTO deletion (build_id, user_id, restored)
+         VALUES (?, ?, ?) RETURNING id",
+    )
+    .bind(id)
+    .bind(by)
+    .bind(!hidden)
+    .fetch_optional(db)
+    .await
 }
 
 /// Removes a schematic for good, with its versions and everything else of

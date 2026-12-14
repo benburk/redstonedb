@@ -5,7 +5,7 @@
 mod load;
 mod write;
 
-pub(crate) use load::{get_in, get_many_in};
+pub(crate) use load::{get_in, get_many_in, get_with_deleted_in};
 pub(crate) use write::hide;
 
 pub use load::{

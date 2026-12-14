@@ -182,6 +182,7 @@ fn mark(kind: Kind) -> (&'static str, &'static str) {
         Kind::Restore => (icons::UNDO, Tone::Good.class()),
         Kind::RestrictUploads => (icons::LOCK, Tone::Bad.class()),
         Kind::RestoreUploads => (icons::UPLOAD, Tone::Good.class()),
+        Kind::ReleaseVisibility => (icons::LOCK, Tone::Good.class()),
     }
 }
 
@@ -232,6 +233,7 @@ fn row(log: &ActivityLog, event: &Event) -> Markup {
                         Kind::Restore => { (account(who)) " restored " (build.unwrap_or_default()) }
                         Kind::RestrictUploads => { (account(who)) " restricted uploads for " (account(target)) }
                         Kind::RestoreUploads => { (account(who)) " restored uploads for " (account(target)) }
+                        Kind::ReleaseVisibility => { (account(who)) " released the visibility hold on " (build.unwrap_or_default()) }
                     }
                 }
                 @if let Some(actor) = who
@@ -261,13 +263,13 @@ fn row(log: &ActivityLog, event: &Event) -> Markup {
 /// or what a download took.
 fn note(event: &Event, version: i64) -> Option<String> {
     match event.kind {
-        Kind::SignUp
-        | Kind::Upload
+        Kind::SignUp | Kind::Upload | Kind::RestoreUploads => None,
+        Kind::Version
         | Kind::Edit
         | Kind::Delete
         | Kind::Restore
-        | Kind::RestoreUploads => None,
-        Kind::Version | Kind::RestrictUploads => event.detail.clone(),
+        | Kind::ReleaseVisibility
+        | Kind::RestrictUploads => event.detail.clone(),
         Kind::Download => Some(match event.detail.as_deref() {
             Some("part") => format!("A stacking part, version {version}"),
             Some("version") => format!("Earlier version {version}"),

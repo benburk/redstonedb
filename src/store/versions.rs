@@ -342,8 +342,8 @@ pub async fn holder<'e, E: SqliteExecutor<'e>>(
 /// The build on the site that holds a file deleted build `id` holds too,
 /// as one uploaded again since it was deleted, if any does: the two can't
 /// both be on the site.
-pub async fn held_again(
-    db: &SqlitePool,
+pub async fn held_again<'e, E: SqliteExecutor<'e>>(
+    db: E,
     id: &str,
 ) -> Result<Option<String>, sqlx::Error> {
     sqlx::query_scalar!(

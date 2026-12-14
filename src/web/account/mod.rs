@@ -12,7 +12,7 @@ use axum::{
     routing::{get, post},
 };
 
-use crate::web::app_state::AppState;
+use crate::web::{app_state::AppState, moderation::notices};
 
 /// Logging in and out, and the settings.
 pub(crate) fn routes() -> Router<AppState> {
@@ -22,6 +22,8 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/auth/discord/callback", get(auth::callback))
         .route("/logout", post(session::delete))
         .route("/settings", get(settings::show))
+        .route("/notices", get(notices::show))
+        .route("/notices/read", post(notices::mark_read))
         .route("/settings/minecraft", post(settings::set_minecraft_name))
         .route(
             "/settings/palette",

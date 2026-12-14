@@ -138,6 +138,7 @@ pub struct Form {
     pub tags: Vec<String>,
     /// A [`Visibility`]'s name, or empty when the form did not specify one.
     pub visibility: String,
+    pub moderation_reason: String,
 }
 
 /// The date the date field's boxes give, such as `2024-02-02`, a single
@@ -219,6 +220,7 @@ impl Form {
                 .map(|name| tag::name(name))
                 .collect(),
             visibility: get("visibility"),
+            moderation_reason: get("reason"),
         }
     }
 
@@ -254,6 +256,7 @@ impl Form {
                 .map(|tag| tag.name.clone())
                 .collect(),
             visibility: s.entry.visibility.name().to_owned(),
+            moderation_reason: String::new(),
         }
     }
 
@@ -311,6 +314,7 @@ impl Form {
             contributors: self.contributors,
             tags: self.tags,
             visibility: self.visibility,
+            moderation_reason: self.moderation_reason,
         }
     }
 

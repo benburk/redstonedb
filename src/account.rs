@@ -54,6 +54,7 @@ pub struct User {
     pub role: Role,
     /// The reason staff restricted this account from uploading, if active.
     pub upload_restriction: Option<String>,
+    pub unread_notices: bool,
     /// The in-game name the person gave, if any.
     pub minecraft_name: Option<String>,
     /// Whether an admin has confirmed the Minecraft name is the person's.
@@ -105,7 +106,10 @@ impl User {
     /// Whether the account may restore an earlier version of the build:
     /// its uploader, an admin, or a mod for a public build.
     pub fn may_restore(&self, s: &Build) -> bool {
-        self.can_upload() && self.may_delete(s)
+        self.can_upload()
+            && (self.manages_hidden(s)
+                || (s.entry.visibility == Visibility::Public
+                    && self.can_delete()))
     }
 
     /// Whether the account uploaded the build through the site.
@@ -125,6 +129,12 @@ impl User {
             })
     }
 
+    /// Whether acting on this build is a staff action on someone's upload
+    /// or on an imported build.
+    pub fn moderates(&self, s: &Build) -> bool {
+        self.can_edit() && !self.uploaded(s)
+    }
+
     /// Whether the account may delete any public build.
     pub fn can_delete(&self) -> bool {
         self.role >= Role::Mod
@@ -139,8 +149,10 @@ impl User {
     /// Whether the account may delete this build: its uploader, an admin,
     /// or a mod for a public build.
     pub fn may_delete(&self, s: &Build) -> bool {
-        self.manages_hidden(s)
-            || (s.entry.visibility == Visibility::Public && self.can_delete())
+        (self.moderates(s) || !s.entry.visibility_held)
+            && (self.manages_hidden(s)
+                || (s.entry.visibility == Visibility::Public
+                    && self.can_delete()))
     }
 
     /// Whether the account may discover and manage a non-public build.
@@ -155,6 +167,9 @@ impl User {
         visibility: Visibility,
     ) -> bool {
         self.may_edit(s)
+            && (self.moderates(s)
+                || !s.entry.visibility_held
+                || s.entry.visibility == visibility)
             && (self.can_upload()
                 || s.entry.visibility == Visibility::Public
                 || s.entry.visibility == visibility
