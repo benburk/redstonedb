@@ -32,6 +32,7 @@ struct Site {
     base: String,
     client: reqwest::Client,
     db: SqlitePool,
+    thumbnails: app::web::app_state::Thumbnails,
 }
 
 impl Site {
@@ -46,6 +47,7 @@ impl Site {
             thumbnails: Arc::default(),
             analyses: Arc::default(),
         };
+        let thumbnails = Arc::clone(&state.thumbnails);
         let app = web::router(state.clone()).with_state(state);
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
@@ -56,7 +58,12 @@ impl Site {
             .redirect(reqwest::redirect::Policy::none())
             .build()
             .unwrap();
-        Site { base, client, db }
+        Site {
+            base,
+            client,
+            db,
+            thumbnails,
+        }
     }
 
     /// A session for `user`, as the cookie a browser would send.
@@ -1041,6 +1048,71 @@ async fn an_unlisted_build_opens_from_its_link_and_its_uploaders_profile() {
     let owners = site.session(&owner).await;
     let listing = site.get("/users/steve?show=unlisted", Some(&owners)).await;
     assert!(listing.text().await.unwrap().contains(&link));
+}
+
+/// Prime the in-memory cache with the file the viewer sees, so these
+/// requests never need Minecraft's remote texture files.
+async fn cache_thumbnail(site: &Site, id: &str, cookie: &str) {
+    let data = site
+        .get(&format!("/schematics/{id}/download"), Some(cookie))
+        .await
+        .bytes()
+        .await
+        .unwrap();
+    site.thumbnails
+        .lock()
+        .unwrap()
+        .insert(app::schem::sha256(&data), "picture".into());
+}
+
+#[tokio::test]
+async fn thumbnail_revalidation_follows_visibility_and_the_viewers_palette() {
+    let site = Site::start().await;
+    let owner = common::sign_in(&site.db, "1", "steve").await;
+    let cookie = site.session(&owner).await;
+    let id = site.adder(&owner).await;
+    app::ingest::jobs::complete(&site.db, &id).await.unwrap();
+    cache_thumbnail(&site, &id, &cookie).await;
+    let url = format!("{}/schematics/{id}/thumbnail.webp", site.base);
+    let first = site.client.get(&url).send().await.unwrap();
+    assert_eq!(first.status(), StatusCode::OK);
+    assert_eq!(first.headers()[header::CACHE_CONTROL], "private, no-cache");
+    let tag = first.headers()[header::ETAG].clone();
+    assert_eq!(first.bytes().await.unwrap(), "picture");
+    let repeat = || site.client.get(&url).header(header::IF_NONE_MATCH, &tag);
+    let hit = repeat().send().await.unwrap();
+    assert_eq!(hit.status(), StatusCode::NOT_MODIFIED);
+    assert_eq!(hit.headers()[header::ETAG], tag);
+    assert_eq!(hit.headers()[header::CACHE_CONTROL], "private, no-cache");
+    assert!(hit.bytes().await.unwrap().is_empty());
+
+    let palette = app::recognize::palette::presets().remove(0).2;
+    app::store::users::set_palette(&site.db, owner.id, Some(&palette))
+        .await
+        .unwrap();
+    cache_thumbnail(&site, &id, &cookie).await;
+    let themed = repeat()
+        .header(header::COOKIE, &cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(themed.status(), StatusCode::OK);
+    assert_ne!(themed.headers()[header::ETAG], tag);
+
+    builds::set_visibility(&site.db, &id, Visibility::Unlisted)
+        .await
+        .unwrap();
+    let hidden = repeat().send().await.unwrap();
+    assert_eq!(hidden.status(), StatusCode::OK);
+    assert_eq!(hidden.headers()[header::CACHE_CONTROL], "private, no-store");
+    assert!(!hidden.headers().contains_key(header::ETAG));
+    builds::set_visibility(&site.db, &id, Visibility::Private)
+        .await
+        .unwrap();
+    assert_eq!(
+        repeat().send().await.unwrap().status(),
+        StatusCode::NOT_FOUND
+    );
 }
 
 #[tokio::test]

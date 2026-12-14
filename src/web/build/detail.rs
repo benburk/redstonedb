@@ -10,6 +10,7 @@ use axum::{
     http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{IntoResponse, Redirect, Response},
 };
+use axum_extra::headers::{ETag, HeaderMapExt, IfNoneMatch};
 use serde::Deserialize;
 use sqlx::SqlitePool;
 
@@ -47,6 +48,7 @@ use crate::{
 /// in the query, so a changed file gets a new URL. Each file is drawn
 /// once, off the async workers, as drawing takes tens of milliseconds.
 pub async fn thumbnail(
+    headers: HeaderMap,
     Path(id): Path<String>,
     State(state): State<AppState>,
     viewer: Option<User>,
@@ -65,6 +67,25 @@ pub async fn thumbnail(
     // Kept by what is drawn, so a build whose needs are kept later, its
     // file the same, is drawn again in its theme's building blocks.
     let sha256 = schem::sha256(&data);
+    // Validate only after checking access and applying the viewer's palette.
+    // This identifies the rendering inputs, not the exact encoded bytes.
+    let mut cache = HeaderMap::new();
+    if s.entry.visibility == Visibility::Public {
+        let tag: ETag = format!(r#"W/"{}-{sha256}""#, thumbnail::RENDERER)
+            .parse()
+            .expect("renderer version and hex digest form a valid tag");
+        let unchanged = headers
+            .typed_get::<IfNoneMatch>()
+            .is_some_and(|condition| !condition.precondition_passes(&tag));
+        cache.typed_insert(tag);
+        cache.insert(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("private, no-cache"),
+        );
+        if unchanged {
+            return Ok((StatusCode::NOT_MODIFIED, cache).into_response());
+        }
+    }
     let cached = state.thumbnails.lock().unwrap().get(&sha256);
     // From memory, else as drawn before and kept beside the database, else
     // drawn now, fetching the game's files it needs that aren't kept.
@@ -106,19 +127,8 @@ pub async fn thumbnail(
             .insert(sha256, webp.clone());
         webp
     };
-    // Check access again when a cached picture is requested: the file
-    // can stay the same when its visibility or the viewer changes.
-    Ok(visibility_headers(
-        &s,
-        (
-            [
-                (header::CONTENT_TYPE, "image/webp"),
-                (header::CACHE_CONTROL, "private, no-cache"),
-            ],
-            picture,
-        )
-            .into_response(),
-    ))
+    cache.insert(header::CONTENT_TYPE, HeaderValue::from_static("image/webp"));
+    Ok(visibility_headers(&s, (cache, picture).into_response()))
 }
 
 /// Keeps non-public build responses out of caches and search indexes.
