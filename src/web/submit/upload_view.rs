@@ -93,9 +93,8 @@ pub fn upload(
             div class="max-w-form" {
                 (heading())
                 p class="mb-4" {
-                    "Upload a tested build. Credit its designers and disclose any AI or synthesis tools. "
-                    "No raw generated output or batches of near-duplicates. "
-                    a href="/about#upload-rules" { "Upload rules" }
+                    "Upload a tested build, credit its designers, and disclose any AI, generator, or synthesis tools you used to make it. "
+                    "Read the " a href="/about/guidelines" { "community submission guidelines" } "."
                 }
                 @if !message.is_empty() {
                     p role="alert" class="mb-4 text-danger" { (message) }

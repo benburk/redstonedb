@@ -45,12 +45,9 @@ pub fn about(viewer: Option<&User>) -> Markup {
                     "description, and an uploader can't enter incorrect information. Even an adder's "
                     "design, like ripple carry or carry lookahead, is read from the circuit."
                 }
-                h2 id="upload-rules" class={ (SECTION_TITLE) " mb-2" } { "Upload rules" }
-                ul class="mb-4 flex list-disc flex-col gap-1 pl-5" {
-                    li { "Test the build in Minecraft and describe what it does, including any known limits. Credit the people who designed it." }
-                    li { "If you used AI, a generator or a synthesis tool, name it in the description and explain what you designed or improved." }
-                    li { "Raw generated output, untested variations and batches of near-identical builds are not allowed. Pick the best example and use new versions for fixes." }
-                    li { "Moderators may hide or remove builds that break these rules and disable further uploads from the account." }
+                p id="upload-rules" class="mb-4 scroll-mt-4" {
+                    "Before uploading a build, read the "
+                    a href="/about/guidelines" { "community submission guidelines" } "."
                 }
                 p class="mb-2" { "A few other things:" }
                 ul class="mb-4 flex list-disc flex-col gap-1 pl-5" {
