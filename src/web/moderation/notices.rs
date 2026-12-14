@@ -142,7 +142,11 @@ fn row(notice: &Notice) -> Markup {
             div class="flex flex-wrap gap-x-3 text-meta text-muted" {
                 time datetime=(notice.at) { (notice.at.replace('T', " ").replace('Z', " UTC")) }
                 @if let Some(id) = &notice.build_id {
-                    span { "Build ID " (id) }
+                    @if notice.available {
+                        a href=(crate::web::href::build(id)) { "View build" }
+                    } @else {
+                        span { "Build ID " (id) }
+                    }
                 }
             }
             @if let Some(reason) = &notice.reason {

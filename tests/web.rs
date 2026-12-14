@@ -194,16 +194,18 @@ async fn only_staff_can_review_visible_reports_and_the_first_decision_stands() {
         site.form(action, &owners, "status=resolved").await.status(),
         StatusCode::FORBIDDEN
     );
-    let list = site
-        .get("/reports", Some(&mods))
-        .await
-        .text()
-        .await
-        .unwrap();
+    let response = site.get("/reports", Some(&mods)).await;
+    assert_eq!(
+        response.headers()[header::CACHE_CONTROL],
+        "private, no-store"
+    );
+    let list = response.text().await.unwrap();
     assert!(list.contains("2 matching reports"));
     assert_eq!(list.matches("Edit build").count(), 1);
     assert!(list.contains("Needs &lt;review&gt;"));
-    let filtered=site.get("/reports?reason=metadata&reporter=Steve&from=2026-12-10&to=2026-12-10",Some(&mods)).await.text().await.unwrap();
+    let query =
+        "/reports?reason=metadata&reporter=Steve&from=2026-12-10&to=2026-12-10";
+    let filtered = site.get(query, Some(&mods)).await.text().await.unwrap();
     assert!(filtered.contains("1 matching report"));
     assert!(!filtered.contains("/reports/2?"));
     for visibility in [Visibility::Private, Visibility::Unlisted] {

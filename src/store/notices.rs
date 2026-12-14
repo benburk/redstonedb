@@ -14,6 +14,7 @@ pub struct Notice {
     pub id: i64,
     pub kind: String,
     pub build_id: Option<String>,
+    pub available: bool,
     pub build_title: Option<String>,
     pub visibility: Option<Visibility>,
     pub reason: Option<String>,
@@ -28,7 +29,10 @@ pub async fn inbox(
     limit: i64,
 ) -> Result<Vec<Notice>, sqlx::Error> {
     sqlx::query_as(
-        "SELECT id, kind, build_id, build_title, visibility, reason, at, unread
+        "SELECT id, kind, build_id, build_title, visibility, reason, at, unread,
+                EXISTS(SELECT 1 FROM build b
+                       WHERE b.id = moderation_notice.build_id
+                       AND b.deleted_at IS NULL AND b.uploaded_by = moderation_notice.recipient_id) AS available
          FROM moderation_notice
          WHERE recipient_id = ? AND (? IS NULL OR id < ?)
          ORDER BY id DESC LIMIT ?",

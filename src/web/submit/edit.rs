@@ -168,15 +168,8 @@ pub async fn save(
         restores: None,
     };
     let version = new_prepared.map(|prepared| (prepared, how));
-    let added = store_edit(
-        db,
-        &user,
-        &s,
-        &ready,
-        version,
-        reason(&form.moderation_reason),
-    )
-    .await?;
+    let reason = reason(&form.moderation_reason);
+    let added = store_edit(db, &user, &s, &ready, version, reason).await?;
     if let (Some(added), Some(checked)) = (added, &checked) {
         versions::set_uploaded(db, &id, added, &checked.uploaded).await?;
         tracing::info!(id, by = user.username, ip, "new version");

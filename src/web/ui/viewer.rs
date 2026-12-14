@@ -81,10 +81,15 @@ fn viewer(
 ) -> Markup {
     // Schematic dimensions are unsigned shorts. The box includes air,
     // unlike a block count or the site's measured size for ranking.
-    let dimensions = size.map(|[x, y, z]| {
-        let volume = [x, y, z].into_iter().map(|n| n as u64).product::<u64>();
-        (text::dimensions((x.into(), y.into(), z.into())), volume)
-    });
+    let dimensions =
+        size.filter(|size| size.iter().all(|&n| n > 0))
+            .map(|[x, y, z]| {
+                let volume = [x, y, z]
+                    .into_iter()
+                    .map(|n| u64::from(n.unsigned_abs()))
+                    .product::<u64>();
+                (text::dimensions((x.into(), y.into(), z.into())), volume)
+            });
     html! {
         script type="importmap" { (PreEscaped(VIEWER_IMPORTS)) }
         @if dimensions.as_ref().is_some_and(|(_, volume)| *volume <= AUTO_LOAD_VOLUME) {

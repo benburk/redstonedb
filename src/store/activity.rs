@@ -235,7 +235,7 @@ pub async fn page(
     let user = search.user.trim();
     let uploader = search.uploader.trim();
     let rows = sqlx::query_as::<_, Row>(
-        r#"WITH events AS (
+        "WITH events AS (
             SELECT 'signup' AS kind, created_at AS at, id AS user_id,
                 NULL AS build_id, NULL AS version, NULL AS detail,
                 NULL AS restores, NULL AS edit, NULL AS account_id, rowid AS seq
@@ -288,7 +288,7 @@ pub async fn page(
          FROM matches
          WHERE ?9 IS NULL OR cursor <= ?9
          ORDER BY cursor DESC
-         LIMIT ?10"#,
+         LIMIT ?10",
     )
     .bind(REDSTONEDB)
     .bind(kind)

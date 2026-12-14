@@ -3,6 +3,7 @@
 use axum::{
     Form, Router,
     extract::{Path, Query, State},
+    http::header,
     response::{IntoResponse, Redirect, Response},
     routing::{get, post},
 };
@@ -202,14 +203,20 @@ async fn show(
     ids.dedup();
     let builds = builds::get_many_with_deleted(&state.db, &ids).await?;
     let panel = panel(staff, filters, &reports, &builds);
+    let cache = [(header::CACHE_CONTROL, "private, no-store")];
     if fixi {
         return Ok((
+            cache,
             [("FX-Replace-Url", filters.link("/reports", filters.page))],
             panel,
         )
             .into_response());
     }
-    Ok(base(Some(staff), "Build reports", "/reports", &panel).into_response())
+    Ok((
+        cache,
+        base(Some(staff), "Build reports", "/reports", &panel),
+    )
+        .into_response())
 }
 
 fn panel(
@@ -239,16 +246,16 @@ fn panel(
                 a class="btn btn-quiet" href="/reports" fx-action="/reports" fx-target="#reports" { "Clear filters" }
             }
             p role="status" class="mb-4 text-muted" {
-                @if total==0 { "No matching reports." } @else { (total) @if total==1 {" matching report"} @else {" matching reports"} }
+                @if total == 0 { "No matching reports." } @else { (total) @if total == 1 {" matching report"} @else {" matching reports"} }
             }
-            @for group in reports.chunk_by(|a,b|a.build_id==b.build_id) {
-                @if let Some(build)=builds.iter().find(|b|b.id==group[0].build_id)
-                    && (staff.is_admin() || (!build.entry.deleted && build.entry.visibility==Visibility::Public)) {
+            @for group in reports.chunk_by(|a, b| a.build_id == b.build_id) {
+                @if let Some(build) = builds.iter().find(|b| b.id == group[0].build_id)
+                    && (staff.is_admin() || (!build.entry.deleted && build.entry.visibility == Visibility::Public)) {
                     (group_view(build, group, f))
                 }
             }
-            @if f.page>0 { @let url=f.link("/reports",f.page-1); a class="btn btn-quiet" href=(url) fx-action=(url) fx-target="#reports" { "Previous" } }
-            @if (i64::from(f.page)+1)*PAGE<total { @let url=f.link("/reports",f.page+1); a class="btn btn-quiet" href=(url) fx-action=(url) fx-target="#reports" { "Next" } }
+            @if f.page > 0 { @let url=f.link("/reports",f.page-1); a class="btn btn-quiet" href=(url) fx-action=(url) fx-target="#reports" { "Previous" } }
+            @if (i64::from(f.page) + 1) * PAGE < total { @let url=f.link("/reports",f.page+1); a class="btn btn-quiet" href=(url) fx-action=(url) fx-target="#reports" { "Next" } }
         }
     }
 }
@@ -265,7 +272,7 @@ fn group_view(build: &Build, reports: &[Report], f: &Filters) -> Markup {
                 @if build.entry.deleted {
                     a href="/log?show=deletions" { "Review deletions" }
                 } @else {
-                    @if build.entry.visibility!=Visibility::Public { (build.entry.visibility.label()) }
+                    @if build.entry.visibility != Visibility::Public { (build.entry.visibility.label()) }
                     a class="btn btn-quiet" href={ (path) "/edit" } { "Edit build" }
                 }
             }

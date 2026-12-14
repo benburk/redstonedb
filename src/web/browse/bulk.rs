@@ -7,7 +7,7 @@ use axum::{
 
 use crate::{
     account::{self, User},
-    build::{Change, Visibility},
+    build::{Build, Change, Visibility},
     store::{
         activity, builds,
         notices::{self, BuildAction},
@@ -108,25 +108,7 @@ pub(super) async fn edit(
         match action {
             Edit::Visibility(to) if s.entry.visibility != to => {
                 changed += 1;
-                builds::set_visibility(&mut *tx, &s.id, to).await?;
-                let change = Change {
-                    detail: "visibility".to_owned(),
-                    from: Some(s.entry.visibility.name().to_owned()),
-                    to: Some(to.name().to_owned()),
-                };
-                if let Some(edit) =
-                    activity::log_edit(&mut *tx, &s.id, by.id, &[change])
-                        .await?
-                {
-                    notices::record_build(
-                        &mut tx,
-                        &by,
-                        &s,
-                        BuildAction::Visibility { to, edit },
-                        reason,
-                    )
-                    .await?;
-                }
+                change_visibility(&mut tx, &by, &s, to, reason).await?;
             }
             Edit::Delete => {
                 notices::delete_build(&mut tx, &by, &s, reason).await?;
@@ -151,4 +133,32 @@ pub(super) async fn edit(
             .into_response());
     }
     Ok(Redirect::to(&next.href()).into_response())
+}
+
+async fn change_visibility(
+    db: &mut sqlx::SqliteConnection,
+    by: &User,
+    s: &Build,
+    to: Visibility,
+    reason: Option<&str>,
+) -> Result<(), AppError> {
+    builds::set_visibility(&mut *db, &s.id, to).await?;
+    let change = Change {
+        detail: "visibility".to_owned(),
+        from: Some(s.entry.visibility.name().to_owned()),
+        to: Some(to.name().to_owned()),
+    };
+    if let Some(edit) =
+        activity::log_edit(&mut *db, &s.id, by.id, &[change]).await?
+    {
+        notices::record_build(
+            db,
+            by,
+            s,
+            BuildAction::Visibility { to, edit },
+            reason,
+        )
+        .await?;
+    }
+    Ok(())
 }

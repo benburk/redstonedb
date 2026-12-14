@@ -139,7 +139,7 @@ impl User {
                 created_at, upload_restriction
              FROM user WHERE discord_id = ?",
         )
-        .bind(profile.id)
+        .bind(&profile.id)
         .fetch_one(&mut *tx)
         .await?;
         tx.commit().await?;
