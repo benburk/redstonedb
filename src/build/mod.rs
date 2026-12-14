@@ -149,7 +149,7 @@ impl Build {
     /// from unsigned multiplication compete as signed.
     pub(crate) fn signed_multiplier(&self) -> bool {
         self.kind() == Some(Kind::Multiplier)
-            && self.flags.iter().any(|f| f.name == "signed")
+            && self.flags.iter().any(|f| f.name == Flag::SIGNED)
     }
 
     /// How its copies stacked share its buses, as its category and the way

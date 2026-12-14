@@ -17,7 +17,6 @@ use crate::{
         tag::{self, Kind, Tag},
     },
     category::{self, Flag, Logic, Measure, NO_DESIGN},
-    ingest::derive::SIGNED,
     interface::Orientation,
     simulate::Group,
     stack::PITCHES,
@@ -523,12 +522,12 @@ pub fn board<'a>(
     // automatically when there are no other multipliers to show.
     let mut tags = wanted.tags.clone();
     if !ranked.is_empty() && ranked.iter().all(|s| s.signed_multiplier()) {
-        tag_choices.retain(|choice| choice.value != SIGNED);
-        if !tags.iter().any(|t| t == SIGNED) {
-            tags.push(SIGNED.to_owned());
+        tag_choices.retain(|choice| choice.value != Flag::SIGNED);
+        if !tags.iter().any(|t| t == Flag::SIGNED) {
+            tags.push(Flag::SIGNED.to_owned());
         }
     }
-    let signed = tags.iter().any(|t| t == SIGNED);
+    let signed = tags.iter().any(|t| t == Flag::SIGNED);
     let builds = ranked
         .into_iter()
         .filter(|s| {
@@ -1231,7 +1230,7 @@ fn tighter(tight: &str, loose: &str) -> bool {
 fn record_traits(s: &Build, tags: &[Tag]) -> BTreeSet<Trait> {
     let signed = s.signed_multiplier();
     tags.iter()
-        .filter(|tag| !signed || tag.name != SIGNED)
+        .filter(|tag| !signed || tag.name != Flag::SIGNED)
         .map(|tag| Trait::Tag(tag.name.clone()))
         .chain(s.specs.latency.map(Trait::Ticks))
         .collect()
@@ -1322,7 +1321,7 @@ fn records_of<'a>(base: &[&'a Build]) -> Vec<Found<'a>> {
             let named = tags[first[0]]
                 .iter()
                 .filter(|tag| {
-                    (signed && tag.name == SIGNED)
+                    (signed && tag.name == Flag::SIGNED)
                         || wanted.contains(&Trait::Tag(tag.name.clone()))
                 })
                 .cloned()
@@ -1479,7 +1478,7 @@ mod tests {
             s.category = "multiplier".into();
             if signed {
                 s.flags.push(Flag {
-                    name: SIGNED,
+                    name: Flag::SIGNED,
                     label: "Signed",
                 });
             }
@@ -1495,7 +1494,7 @@ mod tests {
         let found = records(&all);
         assert_eq!(found.len(), 2);
         for record in found {
-            let signed = record.tags.iter().any(|t| t.name == SIGNED);
+            let signed = record.tags.iter().any(|t| t.name == Flag::SIGNED);
             let wanted = if signed {
                 Wanted::parse("tags=signed")
             } else {
@@ -1514,7 +1513,7 @@ mod tests {
         }
         let only = board(&all[2..], &Wanted::default(), &[Measure::Width]);
         assert_eq!(only.builds.len(), 2);
-        assert_eq!(only.tags, [SIGNED]);
+        assert_eq!(only.tags, [Flag::SIGNED]);
     }
 
     /// The smaller interleaved build makes no record among the split ones,

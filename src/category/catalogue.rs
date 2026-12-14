@@ -283,6 +283,8 @@ impl Flag {
         })
     }
 
+    /// Operands read in two's complement.
+    pub const SIGNED: &str = "signed";
     /// The flag of a build with a carry in.
     pub const CARRY_IN: &str = "carry_in";
     /// The flag of a build with a carry out.

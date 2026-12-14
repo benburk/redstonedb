@@ -17,7 +17,7 @@ use crate::{
 pub const INVERTED: &str = "inverted";
 
 /// The flag of a comparator or multiplier that reads its operands in two's complement.
-pub const SIGNED: &str = "signed";
+pub const SIGNED: &str = category::Flag::SIGNED;
 
 /// The flag of a monostable that pulses as A turns off, not on.
 pub const FALLING_EDGE: &str = "falling_edge";
