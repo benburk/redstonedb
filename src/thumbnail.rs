@@ -137,3 +137,24 @@ fn webp(pixmap: &Pixmap) -> Vec<u8> {
         webp::Encoder::from_rgba(&rgba, pixmap.width(), pixmap.height());
     encoder.encode(82.0).to_vec()
 }
+
+/// The RIFF length excludes the first eight bytes. Redraw truncated files
+/// left in the cache by interrupted writes.
+pub(crate) fn complete(bytes: &[u8]) -> bool {
+    if bytes.len() <= 12
+        || !bytes.starts_with(b"RIFF")
+        || &bytes[8..12] != b"WEBP"
+    {
+        return false;
+    }
+    let size = u32::from_le_bytes(bytes[4..8].try_into().unwrap());
+    bytes.len() - 8 == size as usize
+}
+
+#[test]
+fn rejects_incomplete_thumbnails() {
+    let picture = webp(&Pixmap::new(8, 8).unwrap());
+    assert!(complete(&picture));
+    assert!(!complete(&picture[..picture.len() - 1]));
+    assert!(!complete(&[]));
+}

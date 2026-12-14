@@ -70,9 +70,11 @@ pub async fn thumbnail(
     // drawn now, fetching the game's files it needs that aren't kept.
     let kept = std::path::Path::new(thumbnail::DRAWN_DIR)
         .join(format!("{}-{sha256}.webp", thumbnail::RENDERER));
-    let png = if let Some(png) = cached {
-        png
-    } else if let Ok(webp) = tokio::fs::read(&kept).await {
+    let picture = if let Some(webp) = cached {
+        webp
+    } else if let Ok(webp) = tokio::fs::read(&kept).await
+        && thumbnail::complete(&webp)
+    {
         let webp = Bytes::from(webp);
         state
             .thumbnails
@@ -89,7 +91,13 @@ pub async fn thumbnail(
         .await
         .map_err(anyhow::Error::from)??;
         let _ = tokio::fs::create_dir_all(thumbnail::DRAWN_DIR).await;
-        let _ = tokio::fs::write(&kept, &webp).await;
+        // Concurrent requests must never read a partially written picture.
+        let temp = kept.with_extension(uuid::Uuid::new_v4().to_string());
+        if tokio::fs::write(&temp, &webp).await.is_err()
+            || tokio::fs::rename(&temp, &kept).await.is_err()
+        {
+            let _ = tokio::fs::remove_file(&temp).await;
+        }
         let webp = Bytes::from(webp);
         state
             .thumbnails
@@ -107,7 +115,7 @@ pub async fn thumbnail(
                 (header::CONTENT_TYPE, "image/webp"),
                 (header::CACHE_CONTROL, "private, no-cache"),
             ],
-            png,
+            picture,
         )
             .into_response(),
     ))

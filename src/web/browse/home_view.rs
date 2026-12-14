@@ -12,7 +12,7 @@ use crate::{
         browse::{list_view::home_page, query::HomeQuery},
         ui::{
             PAGE_TITLE,
-            cards::{CARDS, Viewing, card, thumbnail_src},
+            cards::{CARDS, Viewing, card, card_thumbnail},
         },
     },
 };
@@ -66,8 +66,7 @@ pub fn home_index(index: &Index) -> Markup {
                         @let href = HomeQuery::in_category(&tile.category).href();
                         li class="group relative flex flex-col overflow-hidden rounded-overlay border border-line bg-raised shadow-sm transition-colors duration-150 ease-calm hover:border-boundary" {
                             @if let Some(best) = tile.best {
-                                img src=(thumbnail_src(best, index.viewing.palette.as_deref())) alt="" loading="lazy" decoding="async" width="640" height="480"
-                                    class="aspect-[4/3] w-full border-b border-line bg-sidebar object-contain";
+                                (card_thumbnail(best, index.viewing.palette.as_deref()))
                             } @else {
                                 div class="flex aspect-[4/3] w-full items-center justify-center border-b border-line bg-sidebar text-meta text-muted" {
                                     "No builds yet"

@@ -76,6 +76,16 @@ pub(crate) fn thumbnail_src(s: &Build, palette: Option<&str>) -> String {
     )
 }
 
+/// The frame stays in place while the picture loads or retries.
+pub(crate) fn card_thumbnail(s: &Build, palette: Option<&str>) -> Markup {
+    html! {
+        div class="relative flex aspect-[4/3] w-full items-center justify-center border-b border-line bg-sidebar text-meta text-muted" {
+            img data-thumbnail src=(thumbnail_src(s, palette)) alt="" loading="lazy"
+                width="640" height="480" class="absolute inset-0 size-full object-contain";
+        }
+    }
+}
+
 /// Build `s` as a card, with `note` under its tags, pictured in the
 /// viewer's palette, with a star when they have favourited it.
 pub(crate) fn card(s: &Build, note: &Markup, viewing: &Viewing) -> Markup {
@@ -93,9 +103,7 @@ pub(crate) fn card_with_control(
                 // The title's link covers the whole card; the tag and name
                 // links sit above it.
                 li class="group relative flex h-full flex-col overflow-hidden rounded-overlay border border-line bg-raised text-ink shadow-sm transition-colors duration-150 ease-calm hover:border-boundary" {
-                    img src=(thumbnail_src(s, viewing.palette.as_deref()))
-                        alt="" loading="lazy" decoding="async" width="640" height="480"
-                        class="aspect-[4/3] w-full border-b border-line bg-sidebar object-contain";
+                    (card_thumbnail(s, viewing.palette.as_deref()))
                     (control)
                     @if viewing.signed_in {
                         (card_star(&s.id, viewing.favorites.contains(&s.id)))

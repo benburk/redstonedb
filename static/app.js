@@ -37,6 +37,37 @@
 // - A `<details data-keep>` with an id, open when a swap replaces it, is
 //   open in the answer too, as a listing's further filters.
 
+// A failed image can paint a broken-image icon and a rectangular outline.
+// Keep the card frame, retry once, then leave a quiet fallback. Capture
+// errors from swapped listings too, including failures before this script.
+const retryThumbnail = (image) => {
+  if (!image.isConnected || image.dataset.retry === "waiting") return;
+  if (image.dataset.retry === "sent") {
+    image.replaceWith("Preview unavailable");
+    return;
+  }
+  image.dataset.retry = "waiting";
+  image.hidden = true;
+  setTimeout(() => {
+    if (!image.isConnected) return;
+    image.dataset.retry = "sent";
+    const url = new URL(image.src);
+    url.searchParams.set("retry", "1");
+    image.loading = "eager";
+    image.addEventListener("load", () => {
+      image.hidden = false;
+    }, { once: true });
+    image.src = url.href;
+  }, 750);
+};
+
+document.addEventListener("error", (event) => {
+  if (event.target.matches?.("img[data-thumbnail]")) retryThumbnail(event.target);
+}, true);
+for (const image of document.querySelectorAll("img[data-thumbnail]")) {
+  if (image.complete && !image.naturalWidth) retryThumbnail(image);
+}
+
 const notice = document.getElementById("notice");
 
 // Says `text` in the page's one status region, outside every swap.
