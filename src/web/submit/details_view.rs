@@ -13,6 +13,7 @@ use crate::{
     compare::blocks::{Comparison, MAX_CHANGED, MIN_SAME_PERCENT},
     ingest::read::Analysis,
     interface::problem::{self, Problem, Rule},
+    schem::Pos,
     simulate::Report,
     web::{
         assets::FORM_JS,
@@ -29,10 +30,10 @@ use crate::{
             upload_view::file_fields,
         },
         ui::{
-            PAGE_TITLE, SECTION_TITLE,
+            PAGE_TITLE, SECTION_TITLE, cards,
             layout::base,
             text::{grouped, percent},
-            viewer::{beside_viewer, beside_viewer_sides},
+            viewer::{beside, viewer_3d, viewer_3d_sides},
         },
     },
 };
@@ -52,6 +53,8 @@ pub enum File<'a> {
         /// what keeping it takes out in red, base64, which the viewer swaps
         /// in for `shown`; `None` when not had.
         uploaded: Option<&'a str>,
+        /// The full bounding box of the file or of both sides when compared.
+        viewer_size: Pos,
         /// The file as its author made it, base64, for the colours they
         /// gave it; empty when not had.
         original: &'a str,
@@ -111,6 +114,7 @@ pub enum Reply<'a> {
 /// What a details page shows.
 pub struct DetailsPage<'a> {
     pub file: File<'a>,
+    pub viewer_size: Option<Pos>,
     /// What the file shown, a new one if there is one, says about itself.
     pub analysis: &'a Analysis,
     pub form: &'a Form,
@@ -182,6 +186,18 @@ pub fn details_page(user: &User, page: &DetailsPage) -> Markup {
         } => Some(format!("data:application/octet-stream;base64,{uploaded}")),
         _ => None,
     };
+    let thumbnail = match &page.file {
+        File::Stored { s, .. } => Some(cards::thumbnail_src(s, None)),
+        _ => None,
+    };
+    let view = match &uploaded {
+        Some(uploaded) => viewer_3d_sides(
+            (&viewer, uploaded),
+            ("As uploaded", "As kept"),
+            page.viewer_size,
+        ),
+        None => viewer_3d(&viewer, page.viewer_size, thumbnail.as_deref()),
+    };
     base(
         Some(user),
         &title,
@@ -204,10 +220,7 @@ pub fn details_page(user: &User, page: &DetailsPage) -> Markup {
                 }
                 (details_form(user, page))
             };
-            @match &uploaded {
-                Some(uploaded) => (beside_viewer_sides((&viewer, uploaded), ("As uploaded", "As kept"), &side, true)),
-                None => (beside_viewer(&viewer, &side, true)),
-            }
+            (beside(&view, &side, true))
             div class="mt-12 max-w-calm" { (interface_section(page.analysis, None, None, &[], &Inversions { category: "", flags: &[], found: &[] })) }
             // Its checks, as a build's page shows them, redrawn as the
             // category and width change: asked for once the page loads.

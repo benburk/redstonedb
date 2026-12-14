@@ -3,57 +3,24 @@
 
 use maud::{Markup, PreEscaped, html};
 
-use crate::web::{
-    assets::VIEWER_JS,
-    ui::{SWITCH_BUTTON, SWITCHES},
+use crate::{
+    schem::Pos,
+    web::{
+        assets::VIEWER_JS,
+        ui::{SWITCH_BUTTON, SWITCHES, text},
+    },
 };
 
-/// The layout of a build's page and of an upload's preview: `side`, its
-/// facts or form, on the left, and the 3D view of the file at `file` on
-/// the right, staying in sight while the side scrolls. On a phone the view
-/// comes first, or last with `side_first`, as for a form to fill in.
-pub(crate) fn beside_viewer(
-    file: &str,
+const AUTO_LOAD_VOLUME: u64 = 100_000;
+
+/// The facts or form on the left, with the viewer on the right, staying in
+/// sight while the facts scroll. On a phone the viewer comes first, or
+/// last with `side_first`, as for a form to fill in.
+pub(crate) fn beside(
+    viewer_box: &Markup,
     side: &Markup,
     side_first: bool,
 ) -> Markup {
-    beside_viewer_under(file, &html! {}, side, side_first)
-}
-
-/// As [`beside_viewer`], with `above` over the viewer, such as a choice of
-/// the colours it shows.
-pub(crate) fn beside_viewer_under(
-    file: &str,
-    above: &Markup,
-    side: &Markup,
-    side_first: bool,
-) -> Markup {
-    beside(&html! { (above) (viewer_3d(file)) }, side, side_first)
-}
-
-/// As [`beside_viewer`], the view of the two sides of a diff, `after`
-/// shown first and `before` swapped in by the buttons above it, labelled
-/// `labels`, before's first.
-pub(crate) fn beside_viewer_sides(
-    (after, before): (&str, &str),
-    labels: (&str, &str),
-    side: &Markup,
-    side_first: bool,
-) -> Markup {
-    let viewer = html! {
-        div class="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1" {
-            div class=(SWITCHES) role="group" aria-label="File shown" {
-                button type="button" class=(SWITCH_BUTTON) data-side="before" aria-pressed="false" disabled { (labels.0) }
-                button type="button" class=(SWITCH_BUTTON) data-side="after" aria-pressed="true" disabled { (labels.1) }
-            }
-        }
-        (viewer_3d_sides(after, before))
-    };
-    beside(&viewer, side, side_first)
-}
-
-/// `viewer` beside `side`, as [`beside_viewer`] lays them.
-fn beside(viewer_box: &Markup, side: &Markup, side_first: bool) -> Markup {
     let viewer = if side_first {
         "order-last desktop:sticky desktop:top-4"
     } else {
@@ -77,27 +44,90 @@ pub(crate) const VIEWER_IMPORTS: &str = r#"{ "imports": {
 
 /// A 3D view of the schematic at `file`, an address the browser can fetch,
 /// drawn by `static/viewer.js`.
-pub(crate) fn viewer_3d(file: &str) -> Markup {
-    viewer_canvas(file, None)
+pub(crate) fn viewer_3d(
+    file: &str,
+    size: Option<Pos>,
+    thumbnail: Option<&str>,
+) -> Markup {
+    viewer(&viewer_canvas(file, None), size, thumbnail)
 }
 
 /// A 3D view of the two sides of a diff, `after` shown first and `before`
 /// in its place when a `data-side` button asks, the camera kept.
-pub(crate) fn viewer_3d_sides(after: &str, before: &str) -> Markup {
-    viewer_canvas(after, Some(before))
+pub(crate) fn viewer_3d_sides(
+    (after, before): (&str, &str),
+    labels: (&str, &str),
+    size: Option<Pos>,
+) -> Markup {
+    viewer(
+        &html! {
+            div class="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1" {
+                div class=(SWITCHES) role="group" aria-label="File shown" {
+                    button type="button" class=(SWITCH_BUTTON) data-side="before" aria-pressed="false" disabled { (labels.0) }
+                    button type="button" class=(SWITCH_BUTTON) data-side="after" aria-pressed="true" disabled { (labels.1) }
+                }
+            }
+            (viewer_canvas(after, Some(before)))
+        },
+        size,
+        None,
+    )
+}
+
+fn viewer(
+    contents: &Markup,
+    size: Option<Pos>,
+    thumbnail: Option<&str>,
+) -> Markup {
+    // Schematic dimensions are unsigned shorts. The box includes air,
+    // unlike a block count or the site's measured size for ranking.
+    let dimensions = size.map(|[x, y, z]| {
+        let volume = [x, y, z].into_iter().map(|n| n as u64).product::<u64>();
+        (text::dimensions((x.into(), y.into(), z.into())), volume)
+    });
+    html! {
+        script type="importmap" { (PreEscaped(VIEWER_IMPORTS)) }
+        @if dimensions.as_ref().is_some_and(|(_, volume)| *volume <= AUTO_LOAD_VOLUME) {
+            (contents)
+            script type="module" src=(VIEWER_JS.url()) {}
+        } @else {
+            div data-viewer-gate class="overflow-hidden rounded-overlay border border-line bg-sidebar" {
+                @if let Some(thumbnail) = thumbnail {
+                    div class="relative flex aspect-[4/3] max-h-[50vh] items-center justify-center border-b border-line text-meta text-muted" {
+                        img data-thumbnail src=(thumbnail) alt="Isometric preview of the schematic"
+                            width="640" height="480" class="absolute inset-0 size-full object-contain";
+                    }
+                }
+                div class="flex flex-col items-start gap-2 p-4" {
+                    p id="viewer-size" class="font-semibold tabular-nums" {
+                        @if let Some((dimensions, volume)) = dimensions {
+                            (dimensions) " H×W×D · " (text::grouped(volume)) " blocks in the bounding box"
+                        } @else {
+                            "Schematic dimensions unavailable"
+                        }
+                    }
+                    p id="viewer-warning" class="text-muted" {
+                        "Loading the 3D viewer may slow down or freeze your browser."
+                    }
+                    button type="button" data-load-viewer=(VIEWER_JS.url()) aria-describedby="viewer-size viewer-warning"
+                        class="btn btn-quiet" { "Load 3D viewer" }
+                }
+                template { (contents) }
+            }
+        }
+    }
 }
 
 /// The viewer's canvas, drawing `file`, and `before` too, hidden, if given,
 /// with a choice of orbiting the build or flying through it.
-pub(crate) fn viewer_canvas(file: &str, before: Option<&str>) -> Markup {
+fn viewer_canvas(file: &str, before: Option<&str>) -> Markup {
     html! {
-        script type="importmap" { (PreEscaped(VIEWER_IMPORTS)) }
         // The renderer sizes its canvas to the parent, so the parent's height
         // must be fixed or the two grow each other without bound.
         div class="relative h-[60vh] overflow-hidden rounded-overlay border border-line bg-sidebar desktop:h-[calc(100vh-12rem)]" {
-            canvas id="viewer" data-src=(file) data-before=[before] aria-label="3D view of the schematic"
+            canvas id="viewer" data-src=(file) data-before=[before] aria-label="3D view of the schematic" tabindex="-1"
                 class="absolute inset-0 size-full" {}
-            p id="viewer-status" class="absolute inset-0 flex items-center justify-center text-muted" {
+            p id="viewer-status" role="status" class="absolute inset-0 flex items-center justify-center text-muted" {
                 "Loading viewer…"
             }
             // Over the renderer's own fly overlay, which covers the canvas
@@ -108,6 +138,20 @@ pub(crate) fn viewer_canvas(file: &str, before: Option<&str>) -> Markup {
                     title="Click the view to fly: WASD to move, Space up, Shift down, Q to sprint, Esc to stop" { "Fly" }
             }
         }
-        script type="module" src=(VIEWER_JS.url()) {}
     }
+}
+
+#[test]
+fn the_viewer_only_pauses_above_the_volume_limit() {
+    let page =
+        viewer_3d("/example.schem", Some([20, 50, 100]), None).into_string();
+    assert!(page.contains(r#"<script type="module" src="/viewer.js?v="#));
+    assert!(!page.contains("Load 3D viewer"));
+
+    let page =
+        viewer_3d("/example.schem", Some([20, 50, 101]), None).into_string();
+    assert!(!page.contains(r#"<script type="module" src="/viewer.js?v="#));
+    assert!(
+        page.contains("50×20×101 H×W×D · 101,000 blocks in the bounding box")
+    );
 }

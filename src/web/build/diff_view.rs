@@ -10,11 +10,12 @@ use crate::{
     account::User,
     build::Build,
     compare::diff::Counts,
+    schem::Pos,
     store::versions::{Measures, Version},
     web::{
         href,
         ui::{
-            PAGE_TITLE, SECTION_TITLE, SWITCH_BUTTON, SWITCHES,
+            PAGE_TITLE, SECTION_TITLE,
             layout::base,
             locked_download,
             text::{dimensions, plural},
@@ -31,6 +32,7 @@ pub fn diff_page(
     versions: &[Version],
     (from, to): (i64, i64),
     counts: Counts,
+    size: Pos,
 ) -> Markup {
     let path = href::build(&s.id);
     let between = format!("from={from}&to={to}");
@@ -56,13 +58,11 @@ pub fn diff_page(
             }
             div class="grid grid-cols-[minmax(0,1fr)] items-start gap-8 desktop:grid-cols-[var(--container-form)_minmax(0,1fr)]" {
                 div class="desktop:sticky desktop:top-4 desktop:order-last" {
-                    div class="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1" {
-                        div class=(SWITCHES) role="group" aria-label="Version shown" {
-                            button type="button" class=(SWITCH_BUTTON) data-side="before" aria-pressed="false" disabled { "Before, v" (from) }
-                            button type="button" class=(SWITCH_BUTTON) data-side="after" aria-pressed="true" disabled { "After, v" (to) }
-                        }
-                    }
-                    (viewer_3d_sides(&preview("after"), &preview("before")))
+                    (viewer_3d_sides(
+                        (&preview("after"), &preview("before")),
+                        (&format!("Before, v{from}"), &format!("After, v{to}")),
+                        Some(size),
+                    ))
                 }
                 div class="flex flex-col gap-8" {
                     section aria-labelledby="changed-heading" {

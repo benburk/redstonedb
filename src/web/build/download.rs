@@ -239,8 +239,13 @@ pub(in crate::web) async fn shown(
     db: &SqlitePool,
     s: &Build,
     palette: Option<&Palette>,
+    colours: Option<Colours>,
 ) -> Result<Vec<u8>, AppError> {
-    let (_, data) = export(db, s, &Download::default(), false, palette).await?;
+    let asked = Download {
+        colours,
+        ..Download::default()
+    };
+    let (_, data) = export(db, s, &asked, false, palette).await?;
     Ok(data)
 }
 

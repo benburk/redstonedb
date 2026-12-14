@@ -30,7 +30,7 @@ use crate::{
     },
     interface,
     recognize::probe,
-    schem::Blocks,
+    schem::{Blocks, Pos},
     standard::standardize,
     store::{builds, versions},
     web::{
@@ -463,6 +463,8 @@ struct AsKept {
     /// side's box so the viewer swaps one for the other in place; `None`
     /// when the form carries no file of the author's.
     uploaded: Option<String>,
+    /// The shared box when the viewer compares both files.
+    diff_size: Option<Pos>,
 }
 
 /// What the site will keep of an upload, shown before it is published,
@@ -500,6 +502,7 @@ async fn as_kept(
             .map(|file| AsKept {
                 shown: STANDARD.encode(file),
                 uploaded: None,
+                diff_size: None,
             })
     })
     .await
@@ -523,6 +526,7 @@ fn sides(original: &[u8], kept: &[u8]) -> Option<AsKept> {
     Some(AsKept {
         shown: ready(diff.after),
         uploaded: Some(ready(diff.before)),
+        diff_size: Some(diff.size),
     })
 }
 
@@ -664,6 +668,10 @@ async fn show_preview(
     let file = File::Upload {
         shown: kept.as_ref().map(|kept| kept.shown.as_str()),
         uploaded: kept.as_ref().and_then(|kept| kept.uploaded.as_deref()),
+        viewer_size: kept
+            .as_ref()
+            .and_then(|kept| kept.diff_size)
+            .unwrap_or(prepared.blocks.size),
         data: &STANDARD.encode(&prepared.data),
         original: said.original,
         duplicate: duplicate.as_deref(),

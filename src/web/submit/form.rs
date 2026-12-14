@@ -461,10 +461,15 @@ pub async fn page(
             .collect(),
         (None, File::Upload { .. }) => Vec::new(),
     };
+    let viewer_size = match &shown.file {
+        File::Upload { viewer_size, .. } => Some(*viewer_size),
+        _ => shown.blocks.map(|blocks| blocks.size),
+    };
     Ok(details_view::details_page(
         user,
         &DetailsPage {
             file: shown.file,
+            viewer_size,
             analysis: &analysis,
             form,
             choices: &choices,

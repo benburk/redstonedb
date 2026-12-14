@@ -262,7 +262,8 @@ pub async fn diff_page(
         .ok_or(AppError::NotFound)?;
     let versions = versions::list(db, &id).await?;
     let (from, to) = between.pick(&versions).ok_or(AppError::NotFound)?;
-    let counts = changes(db, &id, from, to).await?;
+    let (old, new) = files(db, &id, from, to).await?;
+    let diff = diff::diff(&old, &new).map_err(AppError::from)?;
     Ok(visibility_headers(
         &s,
         diff_view::diff_page(
@@ -270,7 +271,8 @@ pub async fn diff_page(
             &s,
             &versions,
             (from, to),
-            counts,
+            diff.counts,
+            diff.size,
         )
         .into_response(),
     ))

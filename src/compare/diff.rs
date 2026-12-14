@@ -53,6 +53,8 @@ pub struct Diff {
     pub before: Vec<u8>,
     pub after: Vec<u8>,
     pub counts: Counts,
+    /// The full bounding box shared by both sides.
+    pub size: Pos,
 }
 
 /// How a mark colours a building block: a dye, and which wins where two
@@ -174,6 +176,7 @@ pub fn diff(old: &[u8], new: &[u8]) -> Result<Diff> {
         before,
         after,
         counts,
+        size,
     })
 }
 

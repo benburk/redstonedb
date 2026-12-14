@@ -616,9 +616,76 @@ async fn a_visitor_signed_out_sees_the_viewer_but_not_a_download() {
     assert_eq!(preview.status(), StatusCode::OK);
     let page = site.get(&format!("/schematics/{id}"), None).await;
     let page = page.text().await.unwrap();
+    assert!(page.contains(r#"<script type="module" src="/viewer.js?v="#));
+    assert!(!page.contains("Load 3D viewer"));
     assert!(page.contains("Sign in to download"));
     assert!(!page.contains(r#"commandfor="download" command="show-modal""#));
     assert_eq!(downloads(&site.db, &id).await, Vec::new());
+}
+
+#[tokio::test]
+async fn large_schematics_require_opt_in_on_detail_edit_and_diff_pages() {
+    let site = Site::start().await;
+    let owner = common::sign_in(&site.db, "1", "steve").await;
+    let id = site.adder(&owner).await;
+    let build = format!("/schematics/{id}");
+    let original = versions::data(&site.db, &id, 1).await.unwrap().unwrap();
+    let blocks = app::schem::Blocks::read(&original).unwrap();
+    let grid: std::collections::HashMap<_, _> = blocks
+        .iter()
+        .filter(|&(_, block)| block != app::schem::AIR)
+        .map(|(pos, block)| (pos, block.to_owned()))
+        .collect();
+    let large =
+        app::schem::rebox(&original, &grid, [0; 3], [50, 20, 101]).unwrap();
+    // Keep the measured size small while giving the viewer a large box.
+    sqlx::query(
+        "UPDATE build_version SET data = ? WHERE build_id = ? AND version = 1",
+    )
+    .bind(large)
+    .bind(&id)
+    .execute(&site.db)
+    .await
+    .unwrap();
+
+    let owners = site.session(&owner).await;
+    for path in [build.clone(), format!("{build}/edit")] {
+        let response = site.get(&path, Some(&owners)).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let page = response.text().await.unwrap();
+        assert!(page.contains(&format!(
+            r#"<img data-thumbnail src="{build}/thumbnail.webp?v="#
+        )));
+        assert!(
+            page.contains(
+                "20×50×101 H×W×D · 101,000 blocks in the bounding box"
+            )
+        );
+        assert!(page.contains("may slow down or freeze your browser"));
+        assert!(page.contains("Load 3D viewer"));
+        assert!(!page.contains(r#"<script type="module" src="/viewer.js?v="#));
+        assert!(page.contains(r#"<template><div class="relative h-[60vh]"#));
+        assert!(
+            page.contains(&format!(
+                r#"data-src="{build}/download?preview=yes"#
+            ))
+        );
+        if path == build {
+            assert!(
+                page.contains(r#"commandfor="download" command="show-modal""#)
+            );
+        }
+    }
+
+    second_version(&site.db, &id).await;
+    let response = site.get(&format!("{build}/diff"), None).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let page = response.text().await.unwrap();
+    assert!(page.contains("Load 3D viewer"));
+    assert!(!page.contains(r#"<script type="module" src="/viewer.js?v="#));
+    assert!(page.contains(&format!(
+        r#"data-before="{build}/diff/before?from=1&amp;to=2&amp;preview=yes""#
+    )));
 }
 
 #[tokio::test]

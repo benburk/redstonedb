@@ -9,6 +9,7 @@ use crate::{
     build::{Build, Status},
     ingest::read::Analysis,
     interface::problem::Problem,
+    schem::Pos,
     simulate::Report,
     store::versions::Version,
     web::{
@@ -31,7 +32,7 @@ use crate::{
             layout::{self, base_previewed},
             summary::{self, size},
             text::{self, grouped, percent},
-            viewer::beside_viewer_under,
+            viewer::{beside, viewer_3d},
         },
     },
 };
@@ -67,6 +68,8 @@ pub struct BuildPage<'a> {
     pub versions: &'a [Version],
     pub favorited: bool,
     pub colours: ColoursShown,
+    /// The full box the renderer loads, including any outer interface.
+    pub viewer_size: Option<Pos>,
     /// The listing the viewer came to it from, such as a search, which
     /// its breadcrumbs link back to and deleting it returns to.
     pub from: Option<&'a str>,
@@ -96,6 +99,7 @@ pub fn schematic_page(viewer: Option<&User>, page: &BuildPage) -> Markup {
         versions,
         favorited,
         colours,
+        viewer_size,
         from,
     } = *page;
     let report = simulation.as_ref();
@@ -134,9 +138,17 @@ pub fn schematic_page(viewer: Option<&User>, page: &BuildPage) -> Markup {
                     (actions_menu(s, viewer, &path, from))
                 }
             }
-            (beside_viewer_under(
-                &format!("{path}/download?preview=yes&colours={}", colours.chosen.name()),
-                &colours_switch(&path, colours, from),
+            @let chosen = colours.chosen.name();
+            @let thumbnail = format!("{}&colours={chosen}", cards::thumbnail_src(s, None));
+            (beside(
+                &html! {
+                    (colours_switch(&path, colours, from))
+                    (viewer_3d(
+                        &format!("{path}/download?preview=yes&colours={chosen}"),
+                        viewer_size,
+                        Some(&thumbnail),
+                    ))
+                },
                 &build_info(s, similar, file, report),
                 false,
             ))

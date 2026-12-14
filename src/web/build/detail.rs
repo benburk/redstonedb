@@ -52,6 +52,7 @@ pub async fn thumbnail(
     Path(id): Path<String>,
     State(state): State<AppState>,
     viewer: Option<User>,
+    Query(Thumbnail { colours }): Query<Thumbnail>,
 ) -> Result<Response, AppError> {
     let s = builds::get_viewable(&state.db, &id, viewer.as_ref())
         .await?
@@ -63,7 +64,7 @@ pub async fn thumbnail(
         Some(user) => crate::store::users::palette(&state.db, user.id).await?,
         None => None,
     };
-    let data = download::shown(&state.db, &s, chosen.as_ref()).await?;
+    let data = download::shown(&state.db, &s, chosen.as_ref(), colours).await?;
     // Kept by what is drawn, so a build whose needs are kept later, its
     // file the same, is drawn again in its theme's building blocks.
     let sha256 = schem::sha256(&data);
@@ -129,6 +130,11 @@ pub async fn thumbnail(
     };
     cache.insert(header::CONTENT_TYPE, HeaderValue::from_static("image/webp"));
     Ok(visibility_headers(&s, (cache, picture).into_response()))
+}
+
+#[derive(Deserialize)]
+pub struct Thumbnail {
+    colours: Option<Colours>,
 }
 
 /// Keeps non-public build responses out of caches and search indexes.
@@ -216,7 +222,9 @@ pub async fn detail(
     }
     let data = versions::current_file(db, &id).await?.unwrap_or_default();
     let unrecognized = why_not_recognized(&s, &data).await;
-    let file = Blocks::read(&data)
+    let blocks = Blocks::read(&data);
+    let viewer_size = blocks.as_ref().ok().map(|blocks| blocks.size);
+    let file = blocks
         .map(|blocks| FileRead {
             unrecognized,
             analysis: read_for_page(&s, &data, &blocks),
@@ -286,6 +294,7 @@ pub async fn detail(
                 versions: &versions,
                 favorited,
                 colours,
+                viewer_size,
                 from: from.as_deref(),
             },
         )

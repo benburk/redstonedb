@@ -68,6 +68,23 @@ for (const image of document.querySelectorAll("img[data-thumbnail]")) {
   if (image.complete && !image.naturalWidth) retryThumbnail(image);
 }
 
+// Large schematics start with an inert viewer. Only the button mounts its
+// canvas and imports the code that loads the renderer and the schematic.
+document.addEventListener("click", (event) => {
+  const button = event.target.closest("button[data-load-viewer]");
+  if (!button) return;
+  const gate = button.closest("[data-viewer-gate]");
+  const contents = gate.querySelector("template").content.cloneNode(true);
+  const canvas = contents.querySelector("#viewer");
+  const status = contents.querySelector("#viewer-status");
+  gate.replaceWith(contents);
+  canvas.focus({ preventScroll: true });
+  import(button.dataset.loadViewer).catch((error) => {
+    status.hidden = false;
+    status.textContent = `Could not load the 3D viewer: ${error.message}`;
+  });
+});
+
 const notice = document.getElementById("notice");
 
 // Says `text` in the page's one status region, outside every swap.
