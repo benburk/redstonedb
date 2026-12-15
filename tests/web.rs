@@ -165,6 +165,63 @@ impl Site {
 }
 
 #[tokio::test]
+async fn all_reports_show_each_status_newest_first_and_keep_visibility_rules() {
+    let site = Site::start().await;
+    let staff = common::sign_in(&site.db, "1", "alex").await;
+    User::set_role(&site.db, staff.id, Role::Mod).await.unwrap();
+    let cookie = site.session(&staff).await;
+    let id = site.adder(&staff).await;
+    let other = common::store(
+        &site.db,
+        "alpha-cla",
+        Details {
+            category: "adder".into(),
+            ..Details::default()
+        },
+        Some(&staff),
+    )
+    .await;
+    for (build, status, date) in [
+        (&id, "resolved", "2026-11-30"),
+        (&id, "open", "2026-12-02"),
+        (&other, "dismissed", "2026-12-01"),
+    ] {
+        sqlx::query("INSERT INTO build_report(build_id,reason,status,details,created_at,reviewed_at)
+        VALUES(?1,'metadata',?2,?2 || ' example',?3,CASE WHEN ?2!='open' THEN ?3 END)")
+        .bind(build).bind(status).bind(format!("{date}T12:00:00Z")).execute(&site.db).await.unwrap();
+    }
+    let all = || site.get("/reports?status=all", Some(&cookie));
+    let page = all().await.text().await.unwrap();
+    assert!(page.contains("3 matching reports"));
+    assert!(page.contains("<strong>Dismissed</strong>"));
+    assert!(
+        page.find("open example").unwrap()
+            < page.find("dismissed example").unwrap()
+    );
+    assert!(
+        page.find("dismissed example").unwrap()
+            < page.find("resolved example").unwrap()
+    );
+    assert!(page.contains("/reports/2?status=all"));
+    assert_eq!(page.matches(">Resolve</button>").count(), 1);
+    let open = site
+        .get("/reports", Some(&cookie))
+        .await
+        .text()
+        .await
+        .unwrap();
+    assert!(open.contains("1 matching report"));
+    for visibility in [Visibility::Private, Visibility::Unlisted] {
+        builds::set_visibility(&site.db, &id, visibility)
+            .await
+            .unwrap();
+        let page = all().await.text().await.unwrap();
+        assert!(page.contains("1 matching report"));
+        assert!(!page.contains(&id));
+    }
+}
+
+#[tokio::test]
 async fn only_staff_can_review_visible_reports_and_the_first_decision_stands() {
     let site = Site::start().await;
     let owner = common::sign_in(&site.db, "1", "owner").await;

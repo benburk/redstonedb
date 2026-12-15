@@ -276,13 +276,7 @@ fn logic_field(f: &Form, choices: &Choices) -> Markup {
     }
 }
 
-/// The build date, typed as `yyyy-mm-dd`, which the server checks is a
-/// real day not still to come; left empty when it is not known. A text box
-/// rather than the browser's date picker, which shows the date in the
-/// reader's own regional order instead.
-/// The date a build was built, in three boxes, year, month, and day,
-/// each filled from `built_on` when it has one; `form.js` moves on to the
-/// next box as each fills, and takes a whole date pasted into any.
+/// Keep the known year, month or day. The boxes also accept a pasted date.
 fn date_field(built_on: &str) -> Markup {
     let mut parts = built_on.splitn(3, '-');
     let [year, month, day] = [parts.next(), parts.next(), parts.next()]
@@ -295,13 +289,13 @@ fn date_field(built_on: &str) -> Markup {
         html! {
             input type="text" name={ "built_on_" (name) } value=(value)
                 inputmode="numeric" pattern={ "[0-9]{" (digits) "}" } maxlength=(digits)
-                placeholder=(label) aria-label=(label) autocomplete="off"
+                placeholder=(label) aria-label={ "Build " (name) } autocomplete="off"
                 class={ "input tabular-nums text-center " (width) };
         }
     };
     html! {
         fieldset class="field" data-date {
-            legend class="mb-1.5 text-meta font-semibold text-muted" { "Built on " span class="font-normal" { "(empty if unknown)" } }
+            legend class="mb-1.5 text-meta font-semibold text-muted" { "Built " span class="font-normal" { "(optional)" } }
             div class="flex items-center gap-1.5" {
                 (part("year", "yyyy", year, 4, "w-18"))
                 span class="text-muted" aria-hidden="true" { "-" }
@@ -309,6 +303,7 @@ fn date_field(built_on: &str) -> Markup {
                 span class="text-muted" aria-hidden="true" { "-" }
                 (part("day", "dd", day, 2, "w-12"))
             }
+            p class="mt-1 text-meta text-muted" { "Enter just the year, add a month, or give the full date." }
         }
     }
 }

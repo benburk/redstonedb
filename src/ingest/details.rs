@@ -405,9 +405,9 @@ fn shaped(details: &Details) -> Result<(), String> {
         return Err(format!("Expected a Minecraft name, found {name}"));
     }
     if let Some(date) = details.built_on.as_deref() {
-        if !is_date(date) {
+        if !is_build_date(date) {
             return Err(format!(
-                "Expected a date such as 2024-02-02, found {date}"
+                "Enter a year, year and month, or full date (2024, 2024-02 or 2024-02-29). Found {date}"
             ));
         }
         if *date > *latest_build_date().to_string() {
@@ -438,6 +438,15 @@ fn shaped(details: &Details) -> Result<(), String> {
 pub fn latest_build_date() -> time::Date {
     let today = time::OffsetDateTime::now_utc().date();
     today.next_day().unwrap_or(today)
+}
+
+/// Validate partial dates against the calendar without storing guessed days.
+fn is_build_date(date: &str) -> bool {
+    match date.len() {
+        4 => is_date(&format!("{date}-01-01")),
+        7 => is_date(&format!("{date}-01")),
+        _ => is_date(date),
+    }
 }
 
 /// Whether `d` is a real day written as `yyyy-mm-dd`, such as `2024-02-29`.

@@ -168,6 +168,24 @@ async fn a_build_date_still_to_come_is_refused() {
     };
     let kept = check(&db, dated("2024-02-29")).await.unwrap();
     assert_eq!(kept.details.built_on.as_deref(), Some("2024-02-29"));
+    for date in ["2018", "2018-06"] {
+        let id = common::store(
+            &db,
+            if date.len() == 4 {
+                "alpha-rca"
+            } else {
+                "alpha-cla"
+            },
+            dated(date),
+            None,
+        )
+        .await;
+        let stored = app::store::builds::get(&db, &id).await.unwrap().unwrap();
+        assert_eq!(stored.built_on.as_deref(), Some(date));
+    }
+    for date in ["2018-13", "2018--03", "2018-02-29", "2999", "2999-01"] {
+        assert!(check(&db, dated(date)).await.is_err(), "{date}");
+    }
     let refused = check(&db, dated("2999-01-01")).await.err().unwrap();
     assert!(refused.contains("date in the future"), "{refused}");
 }
