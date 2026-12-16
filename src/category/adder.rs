@@ -173,7 +173,29 @@ impl Variant {
 /// every case when there are too many to try every one, and a binary one
 /// each byte's.
 pub(super) fn adder(interface: &mut Interface) -> Result<Spec> {
-    let ports = adder_ports(interface, &ADD)?;
+    let mut ports = adder_ports(interface, &ADD)?;
+    // Binary buses are least significant first. Give an extra high bit
+    // the same checks and diagnostics as a separately marked carry out.
+    // A hex bus's extra block holds a whole digit.
+    let operand = &interface.inputs[ports.a];
+    let sum = &mut interface.outputs[ports.sum];
+    if ports.carry_out.is_none()
+        && !operand.signal_strength
+        && !sum.signal_strength
+        && sum.bits.len() == operand.bits.len() + 1
+    {
+        let carry = Port {
+            name: ADD.line_out[0].to_owned(),
+            role: Some(Role::Status),
+            labelled: false,
+            bits: sum.bits.split_off(operand.bits.len()),
+            strength: sum.strength,
+            words: Vec::new(),
+            signal_strength: false,
+        };
+        ports.carry_out = Some(interface.outputs.len());
+        interface.outputs.push(carry);
+    }
     let mut inputs = vec![ports.a, ports.b];
     inputs.extend(ports.carry_in);
     let mut outputs = vec![ports.sum];
@@ -191,11 +213,7 @@ pub(super) fn adder(interface: &mut Interface) -> Result<Spec> {
     bench.invertible = false;
     let width = bench.widths(interface)[0];
     let carry_in = ports.carry_in.is_some();
-    // Its carry out may be a line of its own or its sum's bit past A's
-    // width, and reads either way as either.
-    let carries = ports.carry_out.is_some()
-        || interface.outputs[ports.sum].bits.len() > width;
-    let kinds = Variant::all(carry_in, carries)
+    let kinds = Variant::all(carry_in, ports.carry_out.is_some())
         .into_iter()
         .map(|variant| {
             Kind::new(&variant.name(line.as_deref()), move |case| {
@@ -562,6 +580,32 @@ mod tests {
             ],
             outputs,
             binary_outputs: false,
+        }
+    }
+
+    #[test]
+    fn only_an_extra_high_bit_becomes_a_carry_out() {
+        for width in [2, 4, 8, 16] {
+            for (bits, separate) in
+                [(width, false), (width, true), (width + 1, false)]
+            {
+                let mut bus = adder(width, width, bits, separate);
+                bus.outputs[0].bits.last_mut().unwrap().pos = [7, 16, 3];
+                super::adder(&mut bus).unwrap();
+                assert_eq!(bus.outputs[0].bits.len(), width);
+                if separate || bits > width {
+                    assert_eq!(bus.outputs.len(), 2);
+                    let carry = &bus.outputs[1];
+                    assert!(carry.status());
+                    assert_eq!(carry.name, "carry out");
+                    assert_eq!(carry.bits.len(), 1);
+                    if !separate {
+                        assert_eq!(carry.bits[0].pos, [7, 16, 3]);
+                    }
+                } else {
+                    assert_eq!(bus.outputs.len(), 1);
+                }
+            }
         }
     }
 
