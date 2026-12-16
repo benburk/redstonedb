@@ -17,6 +17,39 @@ use crate::{
     },
 };
 
+/// For arithmetic with one optional flag, an n+1 bit binary result is
+/// the low n bits and the flag. Buses are least significant first.
+/// Leave explicit status lines, multiple buses and hex digits alone.
+pub(super) fn split_status(interface: &mut Interface, name: &str) {
+    let [result] = interface.outputs.as_mut_slice() else {
+        return;
+    };
+    let Some(first) = interface.inputs.iter().find(|p| !p.control()) else {
+        return;
+    };
+    let width = first.bits.len();
+    if width == 0
+        || result.status()
+        || result.signal_strength
+        || result.bits.len() != width + 1
+        || interface.inputs.iter().any(|p| {
+            !p.control() && (p.signal_strength || p.bits.len() != width)
+        })
+    {
+        return;
+    }
+    let status = interface::Port {
+        name: name.to_owned(),
+        role: Some(crate::schem::lines::Role::Status),
+        labelled: false,
+        bits: result.bits.split_off(width),
+        strength: result.strength,
+        words: Vec::new(),
+        signal_strength: false,
+    };
+    interface.outputs.push(status);
+}
+
 /// The test a build of one category gets, which tries every case when they
 /// number few enough, else every pairing of the test patterns; see
 /// `bench::cases`.

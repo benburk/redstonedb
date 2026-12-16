@@ -173,29 +173,8 @@ impl Variant {
 /// every case when there are too many to try every one, and a binary one
 /// each byte's.
 pub(super) fn adder(interface: &mut Interface) -> Result<Spec> {
-    let mut ports = adder_ports(interface, &ADD)?;
-    // Binary buses are least significant first. Give an extra high bit
-    // the same checks and diagnostics as a separately marked carry out.
-    // A hex bus's extra block holds a whole digit.
-    let operand = &interface.inputs[ports.a];
-    let sum = &mut interface.outputs[ports.sum];
-    if ports.carry_out.is_none()
-        && !operand.signal_strength
-        && !sum.signal_strength
-        && sum.bits.len() == operand.bits.len() + 1
-    {
-        let carry = Port {
-            name: ADD.line_out[0].to_owned(),
-            role: Some(Role::Status),
-            labelled: false,
-            bits: sum.bits.split_off(operand.bits.len()),
-            strength: sum.strength,
-            words: Vec::new(),
-            signal_strength: false,
-        };
-        ports.carry_out = Some(interface.outputs.len());
-        interface.outputs.push(carry);
-    }
+    super::test::split_status(interface, ADD.line_out[0]);
+    let ports = adder_ports(interface, &ADD)?;
     let mut inputs = vec![ports.a, ports.b];
     inputs.extend(ports.carry_in);
     let mut outputs = vec![ports.sum];

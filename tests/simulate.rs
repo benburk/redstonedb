@@ -1930,3 +1930,51 @@ fn a_stack_that_fails_says_why_at_each_step() {
     );
     assert!(tried.iter().all(|t| !t.reason.contains("missing input A")));
 }
+
+/// Folding an arithmetic flag into the high end of the bus must leave
+/// the numeric result, the flag and the set of cases checked unchanged.
+#[test]
+fn a_packed_arithmetic_flag_is_checked_separately() {
+    let blocks = blocks("negator-8-borrow-out");
+    let mut ports = Test::Negator.lines(&blocks).unwrap();
+    let separate = Test::Negator.quick(&blocks).unwrap();
+    let high = ports.outputs.pop().unwrap();
+    assert!(high.status());
+    ports.outputs[0].bits.extend(high.bits);
+    let packed = Test::Negator.check_with(&blocks, ports, true).unwrap();
+    assert_eq!(packed.outputs.len(), 2);
+    assert_eq!(packed.outputs[0].bits, 8);
+    assert_eq!(packed.outputs[1].bits, 1);
+    assert_eq!(packed.outputs[1].name, "borrow out");
+    assert_eq!((packed.cases, packed.wrong), (separate.cases, 0));
+}
+
+#[test]
+fn an_incrementers_extra_bit_must_actually_carry() {
+    let blocks = blocks("inc-8");
+    let mut ports = Test::Incrementer.lines(&blocks).unwrap();
+    assert_eq!(ports.outputs.len(), 1);
+    assert_eq!(ports.outputs[0].bits.len(), 8);
+    // A duplicate of bit zero is a bad carry, even with a correct sum.
+    let low = ports.outputs[0].bits[0].clone();
+    ports.outputs[0].bits.push(low);
+    let run = Test::Incrementer.check_with(&blocks, ports, true).unwrap();
+    assert_eq!(run.outputs[0].bits, 8);
+    assert_eq!(run.outputs[1].name, "carry out");
+    assert!(run.wrong > 0);
+}
+
+#[test]
+fn a_multiplier_keeps_both_low_and_full_products_as_data() {
+    let blocks =
+        Blocks::read(include_bytes!("fixtures/mult-8-signed-booth.schem"))
+            .unwrap();
+    for bits in [8, 16] {
+        let mut ports = interface::read(&blocks);
+        ports.outputs[0].bits.truncate(bits);
+        let run = Test::Multiplier.check_with(&blocks, ports, true).unwrap();
+        assert_eq!(run.wrong, 0);
+        assert_eq!(run.outputs.len(), 1);
+        assert_eq!(run.outputs[0].bits, bits);
+    }
+}

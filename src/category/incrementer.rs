@@ -144,6 +144,12 @@ fn counting(
     counts: Counts,
     interface: &mut Interface,
 ) -> Result<Spec> {
+    let status = match counts {
+        Counts::Up => "carry out",
+        Counts::Down => "borrow out",
+        Counts::Either => "carry or borrow out",
+    };
+    super::test::split_status(interface, status);
     interface::name_lines(kind.lines(), interface);
     spec(interface, Some(counts))
 }
