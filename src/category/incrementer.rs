@@ -31,18 +31,39 @@ pub(super) fn spec(
         .inputs
         .get(1)
         .map(|&i| interface.inputs[i].name.as_str());
-    let kinds: Vec<Kind> = changes(line)
+    let width = bench.widths(interface)[0];
+    let mut kinds = Vec::new();
+    for change in changes(line)
         .into_iter()
         .filter(|change| counts.is_none_or(|c| change.counts == c))
-        .map(|change| {
-            Kind::new(&change.name, move |case| {
-                (change.apply)(case[0], case[1])
-            })
-            .reading(Reading::Incrementer {
-                counts: change.counts,
-            })
-        })
-        .collect();
+    {
+        let reading = Reading::Incrementer {
+            counts: change.counts,
+        };
+        let apply = change.apply;
+        kinds.push(
+            Kind::new(&change.name, move |case| apply(case[0], case[1]))
+                .reading(reading),
+        );
+        // Decrementers may expose "no borrow". Only the separate flag
+        // changes polarity, never any of the n result bits.
+        if change.counts == Counts::Down
+            && let &[result, flag] = bench.outputs.as_slice()
+            && interface.outputs[flag].status()
+            && !interface.outputs[result].status()
+            && bench.output_widths(interface) == [width, 1]
+            && width < Value::BITS as usize
+        {
+            let mask = 1_u128 << width;
+            let mut inverted = Kind::new(
+                &format!("{}, borrow out inverted", change.name),
+                move |case| apply(case[0], case[1]) ^ mask,
+            )
+            .reading(reading);
+            inverted.inverted_output = Some(flag);
+            kinds.push(inverted);
+        }
+    }
     if kinds.is_empty() {
         broken!("Control line: expected 1, found none");
     }
@@ -175,6 +196,40 @@ pub(super) const INC_DEC: BySpec = BySpec::spec(|_, interface| {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_decrementers_borrow_can_read_inverted() {
+        use crate::{
+            schem::lines::Role,
+            simulate::bench::testing::{judged, port},
+        };
+        for controlled in [false, true] {
+            let mut bus = Interface {
+                inputs: vec![port("A", Role::Operand(0), 8)],
+                outputs: vec![port("output", Role::Output(0), 9)],
+                binary_outputs: false,
+            };
+            if controlled {
+                bus.inputs.push(port("decrement", Role::Control, 1));
+            }
+            let test =
+                counting(category::Kind::Decrementer, Counts::Down, &mut bus)
+                    .unwrap();
+            let trial = |flip| {
+                let inputs = bus.inputs.clone();
+                let outputs = bus.outputs.clone();
+                judged(inputs, outputs, &test.kinds, |case| {
+                    let dec = if controlled { case[1] } else { 1 };
+                    (case[0].wrapping_sub(dec) ^ flip) & 511
+                })
+            };
+            assert!(trial(0).inverted.is_empty());
+            let run = trial(256);
+            assert_eq!(run.wrong, 0);
+            assert_eq!(run.inverted, ["borrow out"]);
+            assert!(trial(257).wrong > 0);
+        }
+    }
 
     #[test]
     fn an_incrementer_names_what_it_does_by_its_control_line() {
