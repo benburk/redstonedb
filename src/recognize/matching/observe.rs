@@ -56,19 +56,20 @@ pub fn observe(
         .inputs
         .iter()
         .flat_map(|run| &run.bits)
-        .any(|pos| switches.get(pos).is_none_or(|switch| switch.button))
+        .any(|pos| switches.get(pos).is_some_and(|switch| switch.button))
     {
         bail!("A button is pressed, not held, so it is observed in time.");
     }
     if !report.digits.is_empty() {
         bail!("A signal-strength input takes a digit, not a bit.");
     }
-    let port = |i: usize, bits: Vec<Bit>| Port {
+    let port = |i: usize, bits: Vec<Bit>, on_strength| Port {
         name: format!("line {}", i + 1),
         role: None,
         labelled: false,
         bits,
         strength: 1,
+        on_strength,
         words: Vec::new(),
         signal_strength: false,
     };
@@ -81,18 +82,23 @@ pub fn observe(
             .iter()
             .enumerate()
             .map(|(i, bits)| {
+                let on_strength = bits
+                    .iter()
+                    .all(|pos| !switches.contains_key(pos))
+                    .then(|| interface::input_strength(blocks, bits))
+                    .flatten();
                 let bits = bits
                     .iter()
                     .map(|&pos| Bit::input(blocks, &switches, pos))
                     .collect();
-                port(i, bits)
+                port(i, bits, on_strength)
             })
             .collect(),
         outputs: outputs
             .iter()
             .enumerate()
             .map(|(i, bits)| {
-                port(i, bits.iter().copied().map(Bit::at).collect())
+                port(i, bits.iter().copied().map(Bit::at).collect(), None)
             })
             .collect(),
         binary_outputs: false,

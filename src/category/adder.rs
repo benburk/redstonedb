@@ -542,6 +542,7 @@ mod tests {
                 })
                 .collect(),
             strength: 1,
+            on_strength: None,
             words: Vec::new(),
             signal_strength: false,
         }

@@ -65,6 +65,8 @@ pub struct Port {
     /// The weakest signal strength that drives an input correctly, from a
     /// sign token such as `4ss` on any of its bits.
     pub strength: u8,
+    /// A binary input's declared strength when on. Off is always zero.
+    pub on_strength: Option<u8>,
     /// The words on its signs, lowercase, split at spaces, line breaks, and
     /// commas, such as an ALU control line's operations `and nand sub`;
     /// empty when it has none.
@@ -126,7 +128,9 @@ impl Bit {
         switches: &HashMap<Pos, Switch>,
         pos: Pos,
     ) -> Self {
-        let switch = &switches[&pos];
+        let Some(switch) = switches.get(&pos) else {
+            return Self::at(pos);
+        };
         Bit {
             pos,
             entry: Some(switch.side),
@@ -983,10 +987,14 @@ fn port(
     let inverted_line = lines.iter().any(|l| l.trim() == "inverted");
     let words = sign_words(lines);
     let feed = |pos: Pos| feeds.and_then(|feeds| feeds.get(&pos));
-    let signal_strength = !members.is_empty()
+    let comparator = !members.is_empty()
         && members
             .iter()
             .all(|&pos| matches!(feed(pos), Some(Feed::Strength { .. })));
+    let on_strength = comparator
+        .then(|| input_strength(blocks, &members))
+        .flatten();
+    let signal_strength = comparator && on_strength.is_none();
     let bits = members
         .iter()
         .map(|&pos| {
@@ -1016,6 +1024,7 @@ fn port(
         labelled: false,
         bits,
         strength: lines.iter().find_map(|l| strength(l)).unwrap_or(1),
+        on_strength,
         words,
         signal_strength,
     }
@@ -1100,6 +1109,41 @@ pub fn order_mark(blocks: &Blocks, pos: Pos) -> Option<&'static str> {
 /// A strength token such as `4ss`.
 fn strength(line: &str) -> Option<u8> {
     line.trim().strip_suffix("ss")?.parse().ok()
+}
+
+/// Where to put a strength sign, on the back of the supported comparator.
+pub(crate) fn comparator_sign(blocks: &Blocks, support: Pos) -> Option<Pos> {
+    let at = schem::step(support, Direction::Up);
+    let comparator = repeater_outputs::strength_input(blocks, at)?;
+    let sign = schem::step(support, comparator.facing);
+    (blocks.sign_block(sign) == Some(support)).then_some(sign)
+}
+
+/// The binary on strengths signed for a comparator bus, by sign position.
+pub(crate) fn input_strengths<'a>(
+    blocks: &'a Blocks,
+    members: &'a [Pos],
+) -> impl Iterator<Item = (Pos, u8)> + 'a {
+    members
+        .iter()
+        .filter_map(|&support| {
+            let pos = comparator_sign(blocks, support)?;
+            Some((pos, blocks.signs.get(&pos)?))
+        })
+        .flat_map(|(pos, lines)| {
+            lines.iter().filter_map(move |line| {
+                strength(&line.to_ascii_lowercase())
+                    .filter(|n| (1..=15).contains(n))
+                    .map(|n| (pos, n))
+            })
+        })
+}
+
+/// One strength establishes the whole bus's on strength.
+pub(crate) fn input_strength(blocks: &Blocks, members: &[Pos]) -> Option<u8> {
+    let mut strengths = input_strengths(blocks, members);
+    let first = strengths.next()?.1;
+    strengths.all(|(_, power)| power == first).then_some(first)
 }
 
 /// The axis `members` spread furthest along, which a bus runs along even

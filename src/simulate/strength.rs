@@ -41,8 +41,11 @@ pub(crate) fn measure(
         .copied()
         .filter(|&port| !interface.inputs[port].control())
         .collect();
-    let digits = interface.inputs.iter().any(|port| port.signal_strength);
-    if data.is_empty() || digits || bench.press.is_some() {
+    let constrained = interface
+        .inputs
+        .iter()
+        .any(|port| port.signal_strength || port.on_strength.is_some());
+    if data.is_empty() || constrained || bench.press.is_some() {
         return Ok(None);
     }
     let mut circuit = Circuit::new(blocks, interface)?;

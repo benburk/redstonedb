@@ -26,6 +26,7 @@ pub enum Rule {
     NoOutputs,
     /// A signal-strength input with nothing under it in the file.
     InputAtBottom,
+    ConflictingInputStrength,
     /// An output with nothing under it in the file.
     OutputAtBottom,
     /// A lever or button on the top or bottom of its block that also
@@ -102,6 +103,7 @@ impl Rule {
             Rule::NoInputs => "no inputs",
             Rule::NoOutputs => "no outputs",
             Rule::InputAtBottom => "input at the bottom",
+            Rule::ConflictingInputStrength => "conflicting input strengths",
             Rule::OutputAtBottom => "output at the bottom",
             Rule::SwitchOnTopOrBottom => "switch on top or bottom",
             Rule::DataSwitchOnTopOrBottom => "data input on top or bottom",
@@ -163,7 +165,8 @@ impl Rule {
             | Rule::NoRoomForRepeater
             | Rule::BlockBehindLever
             | Rule::NotBusDrivable
-            | Rule::WithoutLevers => Some("data-inputs"),
+            | Rule::WithoutLevers
+            | Rule::ConflictingInputStrength => Some("data-inputs"),
             Rule::Buses => Some("buses"),
             Rule::HexLines
             | Rule::RegisterControls
@@ -223,6 +226,9 @@ impl Rule {
             }
             Rule::NotBusDrivable => {
                 "Leave room for a repeater where the lever is."
+            }
+            Rule::ConflictingInputStrength => {
+                "Use one strength for all signs on the same comparator input bus."
             }
             Rule::HexLines => {
                 "Give each hex digit a comparator with air behind it, and \

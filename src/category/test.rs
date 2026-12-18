@@ -44,6 +44,7 @@ pub(super) fn split_status(interface: &mut Interface, name: &str) {
         labelled: false,
         bits: result.bits.split_off(width),
         strength: result.strength,
+        on_strength: None,
         words: Vec::new(),
         signal_strength: false,
     };

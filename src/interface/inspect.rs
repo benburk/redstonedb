@@ -101,9 +101,33 @@ pub fn inspect(blocks: &Blocks) -> Report {
             })
             .collect::<Vec<_>>(),
     );
-    report.digits = digits(blocks, &mut report);
+    for run in digits(blocks, &mut report) {
+        let strengths: Vec<_> =
+            super::input_strengths(blocks, &run.bits).collect();
+        if let Some(&(_, strength)) = strengths.first() {
+            if let Some(&(_, other)) =
+                strengths.iter().find(|&&(_, power)| power != strength)
+            {
+                problem(
+                    &mut report,
+                    Rule::ConflictingInputStrength,
+                    strengths.iter().map(|&(pos, _)| pos).collect(),
+                    &format!(
+                        "The comparator input bus has conflicting strengths ({strength}ss and {other}ss)."
+                    ),
+                    &[],
+                );
+            }
+            report.inputs.push(run);
+        } else {
+            report.digits.push(run);
+        }
+    }
     unpowered_repeaters(blocks, &mut report);
-    if blocks.switches().is_empty() && report.digits.is_empty() {
+    if report.inputs.is_empty()
+        && report.digits.is_empty()
+        && blocks.switches().is_empty()
+    {
         problem(&mut report, Rule::NoInputs, Vec::new(), NO_INPUTS, &[]);
     }
     report.outputs = outputs(blocks, &mut report);
