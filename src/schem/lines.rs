@@ -102,7 +102,13 @@ impl<'de> Deserialize<'de> for Role {
 /// means. A bus with none marked is counted as the conventions count it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(from = "Kept", into = "Kept")]
-pub struct Roles(pub BTreeMap<Pos, Role>, pub BTreeSet<Pos>);
+pub struct Roles(
+    pub BTreeMap<Pos, Role>,
+    pub BTreeSet<Pos>,
+    /// On a shared support the input stays in the main map for block
+    /// colouring. Its output is grouped independently.
+    BTreeMap<Pos, Role>,
+);
 
 /// Roles as a file carries them: once only each block's role, which a
 /// file kept so still reads as.
@@ -118,20 +124,22 @@ enum Kept {
 
 impl From<Kept> for Roles {
     fn from(kept: Kept) -> Self {
-        match kept {
-            Kept::Marked { roles, lowest } => {
-                Roles(roles.into_iter().collect(), lowest.into_iter().collect())
-            }
-            Kept::Plain(roles) => {
-                Roles(roles.into_iter().collect(), BTreeSet::new())
-            }
+        let (pairs, lowest) = match kept {
+            Kept::Marked { roles, lowest } => (roles, lowest),
+            Kept::Plain(roles) => (roles, Vec::new()),
+        };
+        let mut roles = Self::default();
+        for (pos, role) in pairs {
+            roles.mark(role, [&pos]);
         }
+        roles.1.extend(lowest);
+        roles
     }
 }
 
 impl From<Roles> for Kept {
     fn from(roles: Roles) -> Self {
-        let pairs = roles.0.into_iter().collect();
+        let pairs = roles.0.into_iter().chain(roles.2).collect();
         if roles.1.is_empty() {
             Kept::Plain(pairs)
         } else {
@@ -149,14 +157,56 @@ impl Roles {
         self.0.get(&pos).copied()
     }
 
-    /// Gives each of `blocks` `role`, a later mark taking a block from an
-    /// earlier one.
+    /// The role on the same side of the interface as `line`.
+    pub fn for_line(&self, pos: Pos, line: Role) -> Option<Role> {
+        if line.input() {
+            self.get(pos).filter(|r| r.input())
+        } else {
+            self.output(pos)
+        }
+    }
+
+    /// The role of the output on this support, even if it holds a lever.
+    pub fn output(&self, pos: Pos) -> Option<Role> {
+        self.2
+            .get(&pos)
+            .copied()
+            .or_else(|| self.get(pos).filter(|role| !role.input()))
+    }
+
+    /// A later mark supersedes an earlier one in the same direction.
     pub fn mark<'p>(
         &mut self,
         role: Role,
         blocks: impl IntoIterator<Item = &'p Pos>,
     ) {
-        self.0.extend(blocks.into_iter().map(|&pos| (pos, role)));
+        for &pos in blocks {
+            if let Some(old) = self.get(pos)
+                && old.input() != role.input()
+            {
+                if !role.input() {
+                    self.2.insert(pos, role);
+                    continue;
+                }
+                self.2.insert(pos, old);
+            }
+            self.0.insert(pos, role);
+        }
+    }
+
+    /// Replace the roles at a stack destination. A copy can lose its
+    /// shared input while still giving its own output, or vice versa.
+    pub(crate) fn place(
+        &mut self,
+        pos: Pos,
+        input: Option<Role>,
+        output: Option<Role>,
+    ) {
+        self.0.remove(&pos);
+        self.2.remove(&pos);
+        for role in input.into_iter().chain(output) {
+            self.mark(role, [&pos]);
+        }
     }
 
     /// Gives each line of `lines` an output's role, the first the lowest
@@ -185,6 +235,10 @@ impl Roles {
                 .filter_map(|(&pos, &role)| Some((to(pos)?, role)))
                 .collect(),
             self.1.iter().filter_map(|&pos| to(pos)).collect(),
+            self.2
+                .iter()
+                .filter_map(|(&pos, &role)| Some((to(pos)?, role)))
+                .collect(),
         )
     }
 

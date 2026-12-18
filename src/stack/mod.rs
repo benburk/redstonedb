@@ -35,7 +35,7 @@ mod direction;
 pub use direction::{Faces, PITCHES, StackDirection, classes};
 
 use std::{
-    collections::{BTreeMap, HashMap, HashSet},
+    collections::{HashMap, HashSet},
     hash::BuildHasher,
 };
 
@@ -222,7 +222,7 @@ fn along(
     // As in game: the first copy whole, then each later copy's box over
     // the copies before, where its block stands, with its role.
     let mut grid: HashMap<Pos, String> = HashMap::new();
-    let mut roles = BTreeMap::new();
+    let mut roles = Roles::default();
     for i in 0..=last {
         let final_copy = i == last;
         for (pos, state) in blocks.iter() {
@@ -233,23 +233,27 @@ fn along(
                 continue;
             }
             let role = blocks.roles.as_ref().and_then(|roles| roles.get(pos));
-            let plain = (!final_copy && outputs.blocks.contains(&pos))
-                || (i > 0 && orphaned.contains(&pos))
-                || (shared && i > 0 && role.is_some_and(bus));
+            let repeated = shared && i > 0;
+            let orphan = i > 0 && orphaned.contains(&pos);
+            let input =
+                role.filter(|r| r.input() && !orphan && !(repeated && bus(*r)));
+            let hide_output =
+                repeated || (!final_copy && outputs.blocks.contains(&pos));
+            let output = blocks
+                .roles
+                .as_ref()
+                .and_then(|r| r.output(pos))
+                .filter(|_| !hide_output);
             let to = schem::add(pos, shift(i));
             // A later floor can land on the previous input's support.
             // If it leaves the same block under the lever, keep its bus.
             let keep_input = role.is_none()
-                && matches!(roles.get(&to), Some(Role::Operand(_)))
+                && matches!(roles.get(to), Some(Role::Operand(_)))
                 && grid.get(&to).is_some_and(|old| !replaces(old, state));
             place(&mut grid, to, state);
-            if keep_input {
-                continue;
+            if !keep_input {
+                roles.place(to, input, output);
             }
-            match role.filter(|_| !plain) {
-                Some(role) => roles.insert(to, role),
-                None => roles.remove(&to),
-            };
         }
     }
 
@@ -257,7 +261,7 @@ fn along(
     if blocks.roles.is_some() {
         // Copies make one wider bus of each, counted as the conventions
         // count it.
-        nbt.set_roles(Some(&Roles(roles, std::collections::BTreeSet::new())));
+        nbt.set_roles(Some(&roles));
     }
     let entities = nbt.take_entities();
     // Where copies overlap, a later copy's entity stands, as its block

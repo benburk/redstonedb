@@ -621,10 +621,7 @@ fn found(blocks: &Blocks, roles: &Roles) -> Found {
         .into_iter()
         .filter(|output| held(output.at))
         .map(repeater_outputs::Output::block)
-        .filter(|&block| {
-            !feeds.contains_key(&block)
-                && roles.get(block).is_some_and(|role| !role.input())
-        })
+        .filter(|&block| roles.output(block).is_some())
         .collect();
     Found { feeds, outputs }
 }
@@ -822,7 +819,7 @@ fn ports(
     let mut buses: BTreeMap<(bool, Option<Role>), Vec<Pos>> = BTreeMap::new();
     for pos in members.into_iter().filter(|pos| !in_row.contains(pos)) {
         let lines = signs.get(&pos).copied().unwrap_or_default();
-        let role = roles.get(pos);
+        let role = roles.for_line(pos, line);
         match sign_name(lines).filter(|_| role == Some(line)) {
             Some(name) => {
                 // The line, and any row it names.
@@ -879,7 +876,10 @@ fn line_rows(
 ) -> HashMap<Pos, Vec<Pos>> {
     let mut signed = Vec::new();
     let mut unsigned = HashSet::new();
-    for &pos in members.iter().filter(|&&pos| roles.get(pos) == Some(line)) {
+    for &pos in members
+        .iter()
+        .filter(|&&pos| roles.for_line(pos, line) == Some(line))
+    {
         match signs.get(&pos).and_then(|lines| sign_name(lines)) {
             // Scalar flags neither name a row nor join another flag's row.
             Some(name)

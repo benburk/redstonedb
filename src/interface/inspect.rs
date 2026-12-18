@@ -138,16 +138,12 @@ pub fn inspect(blocks: &Blocks) -> Report {
         .collect();
     for input in &inputs {
         let switch = &input.switch;
-        if supports.contains(&switch.block) {
+        if switch.button && supports.contains(&switch.block) {
             problem(
                 &mut report,
                 Rule::SharedInputOutput,
                 vec![switch.block, switch.pos],
-                if switch.button {
-                    "The button at {} shares block {} with an output."
-                } else {
-                    "The lever at {} shares block {} with an output."
-                },
+                "The button at {} shares block {} with an output.",
                 &[switch.pos, switch.block],
             );
         }
@@ -712,10 +708,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn switch_and_output_need_separate_supports() {
+    fn button_and_output_need_separate_supports() {
         let states: HashMap<Pos, String> = [
             ([1, 0, 1], "stone"),
-            ([1, 0, 2], "lever[face=wall,facing=south,powered=false]"),
+            (
+                [1, 0, 2],
+                "oak_button[face=wall,facing=south,powered=false]",
+            ),
             (
                 [1, 1, 1],
                 "repeater[delay=1,facing=west,locked=false,powered=false]",
