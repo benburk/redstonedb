@@ -101,3 +101,37 @@ fn changing_only_the_input_strength_invalidates_simulation_results() {
         ))
     );
 }
+
+#[tokio::test]
+async fn an_alu_control_keeps_its_operations_and_exact_on_strength() {
+    use app::{
+        category::Category,
+        ingest::{prepare::Upload, publish},
+    };
+    // The AND/OR/XOR selector of alu-8-and-xor is driven through
+    // a comparator. Its sign also declares the on strength.
+    let data = include_bytes!("fixtures/signal-strength/alu-3ss.schem");
+    let recognized = recognize_as(data, None).unwrap();
+    let upload = Upload::read(&recognized.file).unwrap();
+    let publish::Kept::Standard(file) =
+        publish::kept(&Category::all(), "alu", &upload)
+            .await
+            .unwrap()
+            .unwrap()
+    else {
+        panic!("expected a verified ALU")
+    };
+    let ports = interface::read(&file.blocks);
+    let selector = ports
+        .inputs
+        .iter()
+        .find(|p| p.on_strength == Some(3))
+        .unwrap();
+    assert!(selector.control());
+    assert_eq!(selector.bits.len(), 1);
+    assert_eq!(selector.words, ["and", "or", "xor"]);
+    let Report::Ran(run) = Test::Alu.run(&file.blocks) else {
+        panic!("expected a testable ALU")
+    };
+    assert_eq!((run.cases, run.wrong), (6144, 0));
+}
