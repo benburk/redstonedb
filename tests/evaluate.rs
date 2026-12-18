@@ -53,11 +53,13 @@ fn a_ripple_adder_slice_is_read_whole_from_its_file() {
 #[test]
 fn counter_timing_includes_loads_and_allows_a_fixed_offset() {
     use std::sync::atomic::AtomicBool;
-    for (name, asynchronous, latency, synced, free_running) in [
-        ("counter-8-lever-clock", true, 3, false, None),
-        ("counter-8-inverted-clock", true, 3, false, Some(2)),
-        ("counters/offset", true, 4, true, Some(2)),
-        ("counters/clocked", false, 6, true, Some(2)),
+    // The clocked fixture counts alone every 3 ticks. A mix needs 4,
+    // even though its slowest result takes 6 ticks to arrive.
+    for (name, asynchronous, latency, synced, free_running, interval) in [
+        ("counter-8-lever-clock", true, 3, false, None, 5),
+        ("counter-8-inverted-clock", true, 3, false, Some(2), 4),
+        ("counters/offset", true, 4, true, Some(2), 3),
+        ("counters/clocked", false, 6, true, Some(2), 4),
     ] {
         let raw =
             std::fs::read(format!("tests/fixtures/{name}.schem")).unwrap();
@@ -80,6 +82,10 @@ fn counter_timing_includes_loads_and_allows_a_fixed_offset() {
         assert_eq!(timing.synced, synced, "{name}");
         assert_eq!(timing.outputs[0].glitches > 0, !synced, "{name}");
         assert_eq!(timing.free_running, free_running, "{name}");
+        let measured = app::category::Test::Counter
+            .throughput(&blocks, &raw, &timing)
+            .unwrap();
+        assert_eq!(measured, Some(interval), "{name}");
     }
 }
 

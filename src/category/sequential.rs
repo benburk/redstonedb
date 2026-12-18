@@ -441,21 +441,94 @@ impl Machine<'_> {
         Ok(i32::try_from(every).ok())
     }
 
-    /// Pulses the clock `count` times, each pulse `every` ticks after the
-    /// last began, as fast as a player's clock might, then lets it settle.
-    fn clocked(&mut self, line: usize, count: Value, every: u32) -> Result<()> {
-        for _ in 0..count {
-            self.set(line, true);
-            for tick in 0..every {
-                if tick == PULSE {
-                    self.set(line, false);
+    /// Stream one operation per cycle without waiting for the previous
+    /// result. The same sampling delay must read every result, even when
+    /// several operations are in flight or a later load hides a bad count.
+    fn streams(
+        &mut self,
+        drive: Drive,
+        cases: &[(Op, Value)],
+        delay: u32,
+    ) -> bool {
+        let data = self.lines.data.expect("counter input");
+        let period = drive.period;
+        let mut expected = self.read();
+        let mut samples = Vec::new();
+        let mut offsets: Vec<_> = (1..=delay + period).collect();
+        let drain = delay.div_ceil(period) as usize;
+        for cycle in 0..cases.len() + drain {
+            if let Some(&(op, value)) = cases.get(cycle) {
+                let load = op == Op::Load;
+                self.set(drive.enable, load);
+                for tick in 0..period {
+                    if tick == drive.data_at {
+                        self.circuit.set(data, value);
+                    }
+                    if tick == drive.clock_at {
+                        self.set(drive.clock, !load || drive.clock_loads);
+                    }
+                    if tick == drive.clock_at + PULSE {
+                        self.set(drive.clock, false);
+                    }
+                    if tick == drive.release {
+                        self.set(drive.enable, false);
+                    }
+                    self.circuit.tick();
+                    samples.push(self.read());
                 }
-                self.circuit.tick();
+                if drive.clock_at + PULSE == period {
+                    self.set(drive.clock, false);
+                }
+            } else {
+                self.set(drive.enable, false);
+                for _ in 0..period {
+                    self.circuit.tick();
+                    samples.push(self.read());
+                }
+            }
+            if let Some(index) = cycle.checked_sub(drain) {
+                let (action, input) = cases[index];
+                expected = action.apply(expected, input, self.lines.width);
+                let base = index * period as usize;
+                offsets.retain(|&d| samples[base + d as usize - 1] == expected);
+                if offsets.is_empty() {
+                    return false;
+                }
             }
         }
-        self.circuit.settle()?;
-        Ok(())
+        self.set(drive.enable, false);
+        self.circuit.settle().is_ok() && self.read() == expected
     }
+}
+
+/// One fixed input schedule for the entire stream, in ticks from each
+/// cycle's start. Adjacent loads can keep write enable asserted.
+#[derive(Clone, Copy)]
+struct Drive {
+    clock: usize,
+    enable: usize,
+    period: u32,
+    clock_at: u32,
+    data_at: u32,
+    release: u32,
+    clock_loads: bool,
+}
+
+fn stream_cases(count: Op, width: usize) -> Vec<(Op, Value)> {
+    let loads = counter_loads(width);
+    let mut cases = Vec::new();
+    // Try switching modes early so unsuitable schedules fail quickly.
+    for (i, &value) in loads.iter().enumerate() {
+        cases.push((Op::Load, value));
+        cases.push((count, 0));
+        if i % 2 == 1 {
+            cases.push((count, 0));
+            cases.push((Op::Load, value ^ mask(width)));
+        }
+    }
+    cases.extend(loads.into_iter().map(|v| (Op::Load, v)));
+    cases.extend((0..(mask(width) + 2).min(MOST_COUNTS)).map(|_| (count, 0)));
+    cases
 }
 
 /// What a build was found to do, and the cases that checked it.
@@ -702,12 +775,13 @@ fn counts<'a>(
     })
 }
 
-/// How often the counter in `blocks` may be clocked: the fewest ticks from
-/// one pulse's start to the next's at which a count through every value,
-/// pulse after pulse without waiting to settle, ends where it should.
-/// `None` for a shift register or a T flip-flop, not measured yet, or a
-/// counter none of whose tries ends right.
-pub fn throughput(blocks: &Blocks, kind: Kind) -> Result<Option<i32>> {
+/// Fastest tested interval supporting counts, loads and transitions
+/// between them, with one input schedule and one output sampling phase.
+pub fn throughput(
+    blocks: &Blocks,
+    kind: Kind,
+    timing: &Timing,
+) -> Result<Option<i32>> {
     if kind != Kind::Counter {
         return Ok(None);
     }
@@ -717,17 +791,57 @@ pub fn throughput(blocks: &Blocks, kind: Kind) -> Result<Option<i32>> {
     else {
         return Ok(None);
     };
-    let pulses = (mask(lines.width) + 2).min(MOST_COUNTS);
-    for every in PULSE + 1..=SLOWEST_PULSES {
-        let mut machine = machine(blocks, &interface, &lines)?;
-        let start = machine.read();
-        if machine.clocked(way.pulse, pulses, every).is_err() {
-            continue;
-        }
-        let expected =
-            (0..pulses).fold(start, |value, _| op.apply(value, 0, lines.width));
-        if machine.read() == expected {
-            return Ok(Some(every.cast_signed()));
+    let Some(enable) = found.ways.iter().find_map(|(w, _)| w.held) else {
+        return Ok(None);
+    };
+    let asynchronous = found
+        .ways
+        .iter()
+        .any(|(way, action)| *action == Op::Load && way.held.is_none());
+    let modes: &[bool] = if asynchronous {
+        &[true, false]
+    } else {
+        &[true]
+    };
+    let cases = stream_cases(op, lines.width);
+    let delay = timing
+        .outputs
+        .iter()
+        .map(|o| o.latency + o.carried)
+        .max()
+        .unwrap_or_default()
+        .max(0)
+        .cast_unsigned();
+    for period in PULSE + 1..=SLOWEST_PULSES {
+        // Try aligned inputs, then offset data or the clock. Bound the
+        // search even for a build that cannot sustain a regular stream.
+        let offsets = (0..=(period - PULSE).min(3)).flat_map(|clock_at| {
+            (0..period.min(4)).map(move |data_at| (clock_at, data_at))
+        });
+        for (clock_at, data_at) in offsets {
+            // A load triggered on release needs time with enable off.
+            // Try short pulses too, including enable alone when verified.
+            let releases = (PULSE..=period.min(delay + PULSE)).chain(
+                std::iter::once(period).filter(|_| period > delay + PULSE),
+            );
+            for release in releases {
+                for &clock_loads in modes {
+                    let drive = Drive {
+                        clock: way.pulse,
+                        enable,
+                        period,
+                        clock_at,
+                        data_at,
+                        release,
+                        clock_loads,
+                    };
+                    if machine(blocks, &interface, &lines)?
+                        .streams(drive, &cases, delay)
+                    {
+                        return Ok(Some(period.cast_signed()));
+                    }
+                }
+            }
         }
     }
     Ok(None)
@@ -1319,9 +1433,9 @@ impl Runs for Kind {
         &self,
         blocks: &Blocks,
         _data: &[u8],
-        _timing: &Timing,
+        timing: &Timing,
     ) -> Result<Option<i32>> {
-        throughput(blocks, *self)
+        throughput(blocks, *self, timing)
     }
 
     fn time(
