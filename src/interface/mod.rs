@@ -873,15 +873,19 @@ fn line_rows(
     signs: &HashMap<Pos, &[String]>,
     line: Role,
 ) -> HashMap<Pos, Vec<Pos>> {
-    let named = |pos: &Pos| signs.get(pos).and_then(|l| sign_name(l)).is_some();
-    let of_line: Vec<Pos> = members
-        .iter()
-        .copied()
-        .filter(|&pos| roles.get(pos) == Some(line))
-        .collect();
-    let signed: Vec<Pos> = of_line.iter().copied().filter(named).collect();
-    let unsigned: HashSet<Pos> =
-        of_line.into_iter().filter(|pos| !named(pos)).collect();
+    let mut signed = Vec::new();
+    let mut unsigned = HashSet::new();
+    for &pos in members.iter().filter(|&&pos| roles.get(pos) == Some(line)) {
+        match signs.get(&pos).and_then(|lines| sign_name(lines)) {
+            // Scalar flags neither name a row nor join another flag's row.
+            Some(name)
+                if line == Role::Status && colour::is_status_name(&name) => {}
+            Some(_) => signed.push(pos),
+            None => {
+                unsigned.insert(pos);
+            }
+        }
+    }
     rows(&signed, &unsigned)
 }
 
@@ -1245,6 +1249,18 @@ mod tests {
             sign_name(&lines(["add sub", "nadd", "nsub", "and or"])).as_deref(),
             Some("add sub")
         );
+    }
+
+    #[test]
+    fn scalar_flag_signs_do_not_claim_a_neighbour() {
+        let pins = [[1, 18, 1], [1, 18, 4]];
+        let mut roles = Roles::default();
+        roles.mark(Role::Status, &pins);
+        for name in ["COUT", "SLT", "overflow", "zero", "shift out"] {
+            let label = lines([name, "", "", ""]);
+            let signs = HashMap::from([(pins[0], label.as_slice())]);
+            assert!(line_rows(&roles, &pins, &signs, Role::Status).is_empty());
+        }
     }
 
     #[test]

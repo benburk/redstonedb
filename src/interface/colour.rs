@@ -72,6 +72,7 @@ pub fn is_status_name(name: &str) -> bool {
         || matches!(
             name,
             "cout"
+                | "slt"
                 | "bout"
                 | "overflow"
                 | "zero"
