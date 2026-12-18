@@ -12,6 +12,7 @@ A build is on the list only when probing recognizes it as a standard category: a
 - A data input, such as an operand's bit or a register's data bus, is one a bus may drive: a repeater must fit where its lever is, standing on a block or above air, with nothing behind it but air or a sign, where the bus's driver feeds it.
 - A control line, such as a carry in, a register's write, or an ALU's operation, is always driven by a lever or button, so it may have a block behind its lever, or its lever on the top or bottom of its block.
 - Probing tells data inputs from control lines: an adder's are A and B, a register's its data bus in, an ALU's and a multiplier's their two widest input lines, a decoder's its one input line.
+- On an ALU control block, list the operations that use the line on a sign. Separate names with spaces, commas or line breaks. All four lines count. Keep each name together, for example `ADD SUB` on one line and `XOR NAND` on the next.
 - A control line may read inverted, powered meaning 0, as an adder's carry in or a counter's clock may. The simulator finds which do by testing, however their levers were saved. A data input never reads inverted: its lever off is its 0.
 - A multiplier has inputs A and B and, if sequential, one control line, its calculate, pressed once A and B are set; it has no reset. An ALU's lone outputs are named by their signs, such as `zero`.
 

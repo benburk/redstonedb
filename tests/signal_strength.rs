@@ -129,6 +129,7 @@ async fn an_alu_control_keeps_its_operations_and_exact_on_strength() {
         .unwrap();
     assert!(selector.control());
     assert_eq!(selector.bits.len(), 1);
+    assert_eq!(selector.name, "and or xor");
     assert_eq!(selector.words, ["and", "or", "xor"]);
     let Report::Ran(run) = Test::Alu.run(&file.blocks) else {
         panic!("expected a testable ALU")

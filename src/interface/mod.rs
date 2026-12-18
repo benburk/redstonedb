@@ -1051,7 +1051,8 @@ pub fn operation(word: &str) -> Option<&'static str> {
     })
 }
 
-/// The port a sign names: its first line with a name on it, so a name
+/// An operation list names the port with every operation across all four
+/// lines. Other labels use the first line with a name on it, so a name
 /// written on any line counts, as people often centre one word on the
 /// second. A token is no name: `lsb` and `msb` mark an end of a bus, and
 /// `4ss` gives a strength. A note names nothing: a sign with words on more
@@ -1069,13 +1070,14 @@ pub fn sign_name(lines: &[String]) -> Option<String> {
         })
         .collect();
     let first = named.first()?;
-    let operations = || {
-        named
-            .iter()
-            .flat_map(|line| line.split_whitespace())
-            .all(|word| operation(word).is_some())
-    };
-    (named.len() <= 2 || operations()).then(|| first.clone())
+    // Use the verifier's tokenization here too. In particular, a comma
+    // at a line break must not turn a long operation list into a note.
+    let mut words = sign_words(lines);
+    words.retain(|word| word != "inverted");
+    if !words.is_empty() && words.iter().all(|word| operation(word).is_some()) {
+        return Some(words.join(" "));
+    }
+    (named.len() <= 2).then(|| first.clone())
 }
 
 /// The words on a sign's `lines`, lowercase, split at spaces, line breaks,
@@ -1287,11 +1289,25 @@ mod tests {
         assert_eq!(
             sign_name(&lines(["or nor and nand", "asr rsh", "", ""]))
                 .as_deref(),
-            Some("or nor and nand")
+            Some("or nor and nand asr rsh")
         );
         assert_eq!(
             sign_name(&lines(["add sub", "nadd", "nsub", "and or"])).as_deref(),
-            Some("add sub")
+            Some("add sub nadd nsub and or")
+        );
+    }
+
+    #[test]
+    fn operation_lists_use_all_four_lines_with_or_without_commas() {
+        let sign =
+            lines(["ADD, SUB,", "NADD NSUB", "AND,OR,XOR", "XNOR RSH ASR"]);
+        assert_eq!(
+            sign_name(&sign).as_deref(),
+            Some("add sub nadd nsub and or xor xnor rsh asr")
+        );
+        assert_eq!(
+            sign_name(&lines(["inverted", "AND", "OR", "XOR"])).as_deref(),
+            Some("and or xor")
         );
     }
 

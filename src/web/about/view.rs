@@ -158,7 +158,7 @@ pub fn recognized(viewer: Option<&User>) -> Markup {
                 (rule(
                     "control-lines",
                     "Control lines",
-                    "like a carry in or a write enable, can have a block behind the lever, since only a lever or button will ever drive them.",
+                    "like a carry in or a write enable, can have a block behind the lever, since only a lever or button will ever drive them. For an ALU, list the operations that use each control on a sign attached to its input block. Use all four lines if needed. Separate operations with spaces, commas or line breaks, keeping each operation name on one line.",
                     &[],
                 ))
                 (rule(
