@@ -224,6 +224,8 @@ pub(crate) fn timing_stage(known: &Known) -> Stage {
         .collect();
     let (state, summary) = if timing.synced {
         (State::Pass, format!("{latency}, every bit together"))
+    } else if glitching.is_empty() && known.s.category == "counter" {
+        (State::Warn, format!("{latency}, output timing varies"))
     } else if glitching.is_empty() {
         (
             State::Warn,
@@ -258,6 +260,9 @@ pub(crate) fn timing_stage(known: &Known) -> Stage {
         @if !timing.synced {
             p class="mt-3 text-meta text-muted" {
                 "Synced means every bit of an output settles on the same tick, so it can be read on that tick. "
+                @if known.s.category == "counter" {
+                    "Counting and loading can take different numbers of ticks if each has a fixed delay. "
+                }
                 "A glitch is a bit that changes and changes back on its way there."
             }
         }
