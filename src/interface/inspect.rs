@@ -107,6 +107,27 @@ pub fn inspect(blocks: &Blocks) -> Report {
         problem(&mut report, Rule::NoInputs, Vec::new(), NO_INPUTS, &[]);
     }
     report.outputs = outputs(blocks, &mut report);
+    let supports: HashSet<_> = report
+        .outputs
+        .iter()
+        .flat_map(|r| r.bits.iter().copied())
+        .collect();
+    for input in &inputs {
+        let switch = &input.switch;
+        if supports.contains(&switch.block) {
+            problem(
+                &mut report,
+                Rule::SharedInputOutput,
+                vec![switch.block, switch.pos],
+                if switch.button {
+                    "The button at {} shares block {} with an output."
+                } else {
+                    "The lever at {} shares block {} with an output."
+                },
+                &[switch.pos, switch.block],
+            );
+        }
+    }
     let hard = inputs.iter().filter(|input| input.hard).count();
     if !inputs.is_empty() {
         report.notes.push(format!(
@@ -665,6 +686,36 @@ mod tests {
     use std::collections::HashMap;
 
     use super::*;
+
+    #[test]
+    fn switch_and_output_need_separate_supports() {
+        let states: HashMap<Pos, String> = [
+            ([1, 0, 1], "stone"),
+            ([1, 0, 2], "lever[face=wall,facing=south,powered=false]"),
+            (
+                [1, 1, 1],
+                "repeater[delay=1,facing=west,locked=false,powered=false]",
+            ),
+            ([0, 1, 1], "stone"),
+        ]
+        .into_iter()
+        .map(|(pos, state)| (pos, format!("minecraft:{state}")))
+        .collect();
+        let report = inspect(&Blocks::from_grid([3, 2, 3], &states));
+        let problem = report
+            .faults()
+            .find(|p| p.rule == Rule::SharedInputOutput)
+            .unwrap();
+        assert_eq!(problem.at, [[1, 0, 1], [1, 0, 2]]);
+        assert!(
+            problem
+                .rule
+                .advice()
+                .unwrap()
+                .fix
+                .contains("separate input block")
+        );
+    }
 
     /// The input-block faults the check finds in an input, its lever on
     /// the south and dust to the north, with `other` beside its block, on

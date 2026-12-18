@@ -38,6 +38,7 @@ pub enum Rule {
     InputBlockNotSolid,
     SwitchTouchesRedstone,
     InputBlockWiring,
+    SharedInputOutput,
     InputDrivesNothing,
     /// A repeater with air behind it, which nothing can power: an input
     /// missing its lever and the block it hangs on.
@@ -107,6 +108,7 @@ impl Rule {
             Rule::InputBlockNotSolid => "input block not solid",
             Rule::SwitchTouchesRedstone => "switch touches redstone",
             Rule::InputBlockWiring => "input block wiring",
+            Rule::SharedInputOutput => "shared input and output block",
             Rule::InputDrivesNothing => "input drives nothing",
             Rule::RepeaterWithoutInput => "repeater with nothing behind",
             Rule::NoRoomForRepeater => "no room for a repeater",
@@ -154,6 +156,7 @@ impl Rule {
             | Rule::DataSwitchOnTopOrBottom
             | Rule::InputBlockNotSolid
             | Rule::SwitchTouchesRedstone
+            | Rule::SharedInputOutput
             | Rule::InputBlockWiring
             | Rule::InputDrivesNothing
             | Rule::RepeaterWithoutInput
@@ -199,6 +202,9 @@ impl Rule {
             }
             Rule::SwitchTouchesRedstone => {
                 "Move the lever so it touches only its own block."
+            }
+            Rule::SharedInputOutput => {
+                "Move the lever or button to a separate input block."
             }
             Rule::InputBlockWiring => {
                 "Wire the input's block in from the side, with no redstone \
