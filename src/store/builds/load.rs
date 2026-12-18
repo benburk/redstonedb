@@ -158,7 +158,7 @@ async fn load(
             visibility as "visibility: Visibility", unverified,
             unverified_wrong as "unverified_wrong: bool",
             build.logic as "own_logic: Logic",
-            conventional as "conventional: bool", description,
+            conventional as "conventional: bool", bedrock as "bedrock: bool", description,
             design, user.username as "uploader?: String",
             coalesce(user.minecraft_name, user.username) as "uploader_name?: String",
             EXISTS (SELECT 1 FROM simulation WHERE simulation.failed
@@ -252,6 +252,7 @@ async fn load(
                     works_from_by: row.works_from_by,
                     conventional: row.conventional,
                     keeps_paste: row.keeps_paste,
+                    bedrock: row.bedrock,
                 },
                 entry: Entry {
                     uploader: row.uploader,

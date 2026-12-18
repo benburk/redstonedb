@@ -265,6 +265,7 @@ async fn editing_an_adders_details_keeps_what_was_measured() {
         .unwrap()
         .unwrap();
     let build = Candidate {
+        bedrock: false,
         data: &data,
         conventional: true,
         passes: false,

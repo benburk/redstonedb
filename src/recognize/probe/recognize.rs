@@ -609,7 +609,11 @@ fn unlabelled(kind: Kind, data: &[u8]) -> anyhow::Result<Vec<u8>> {
         .signs
         .iter()
         .filter(|&(&pos, lines)| {
-            let stays = (reads_signs && on_line(pos)) || orders(lines);
+            let input = blocks.sign_block(pos).is_some_and(|block| {
+                crate::interface::input_strengths(&blocks, &[block])
+                    .any(|(sign, _)| sign == pos)
+            });
+            let stays = (reads_signs && on_line(pos)) || orders(lines) || input;
             !stays
         })
         .map(|(&pos, _)| (pos, schem::AIR.to_owned()))

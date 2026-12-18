@@ -307,20 +307,17 @@ pub fn driving(blocks: &Blocks, bit: Pos) -> Option<StrengthInput> {
 /// out. Each line is read by the blocks under its comparators and
 /// repeaters, as [`inspect::inspect`] finds them.
 pub fn interface(blocks: &Blocks) -> Interface {
-    let switches: BTreeMap<Pos, schem::Switch> = blocks
-        .switches()
-        .into_iter()
-        .map(|switch| (switch.block, switch))
-        .collect();
+    let switches = interface::switches(blocks);
     let report = inspect::inspect(blocks);
     let mut letters = (b'A'..=b'Z').map(|l| char::from(l).to_string());
     let mut operands = 0..=u8::MAX;
-    let mut operand = |bits: Vec<Bit>, strength: bool| Port {
+    let mut operand = |bits: Vec<Bit>, strength: bool, on_strength| Port {
         name: letters.next().unwrap_or_default(),
         role: operands.next().map(Role::Operand),
         labelled: false,
         bits,
         strength: 1,
+        on_strength,
         words: Vec::new(),
         signal_strength: strength,
     };
@@ -329,27 +326,22 @@ pub fn interface(blocks: &Blocks) -> Interface {
         let mut bits = run.bits.clone();
         interface::lsb_first(blocks, &mut bits);
         let bits = bits.into_iter().map(Bit::at).collect();
-        inputs.push(operand(bits, true));
+        inputs.push(operand(bits, true, None));
     }
     let mut control = Vec::new();
     for run in &report.inputs {
         let mut members = run.bits.clone();
         interface::lsb_first(blocks, &mut members);
         let bits: Vec<Bit> = members
-            .iter()
-            .filter_map(|pos| {
-                let switch = switches.get(pos)?;
-                Some(Bit {
-                    pos: *pos,
-                    entry: Some(switch.side),
-                    hard: Direction::ALL.iter().any(|&side| {
-                        schem::short(blocks.get(schem::step(*pos, side)))
-                            == "redstone_wire"
-                    }),
-                    inverted: switch.on,
-                })
-            })
+            .into_iter()
+            .map(|pos| Bit::input(blocks, &switches, pos))
             .collect();
+        let on_strength = run
+            .bits
+            .iter()
+            .all(|pos| !switches.contains_key(pos))
+            .then(|| interface::input_strength(blocks, &run.bits))
+            .flatten();
         if bits.len() == 1 {
             control.push(Port {
                 name: "control line".to_owned(),
@@ -357,11 +349,12 @@ pub fn interface(blocks: &Blocks) -> Interface {
                 labelled: false,
                 bits,
                 strength: 1,
+                on_strength,
                 words: Vec::new(),
                 signal_strength: false,
             });
         } else {
-            inputs.push(operand(bits, false));
+            inputs.push(operand(bits, false, on_strength));
         }
     }
     inputs.extend(control);
@@ -395,6 +388,7 @@ pub fn interface(blocks: &Blocks) -> Interface {
             labelled: false,
             bits: members.into_iter().map(Bit::at).collect(),
             strength: 1,
+            on_strength: None,
             words: Vec::new(),
             signal_strength: comparator && !digits && !status,
         });

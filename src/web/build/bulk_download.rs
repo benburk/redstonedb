@@ -111,6 +111,7 @@ async fn viewable(
 }
 
 struct File {
+    bedrock: bool,
     filename: String,
     data: Vec<u8>,
 }
@@ -134,6 +135,7 @@ async fn files(
             .await?
             .ok_or(AppError::NotFound)?;
         files.push(File {
+            bedrock: s.file.bedrock,
             filename: s.filename(),
             data,
         });
@@ -153,7 +155,11 @@ fn archive(files: Vec<File>) -> Result<Vec<u8>, AppError> {
     let mut seen = HashSet::new();
     let mut remaining = MAX_BYTES;
     for file in files {
-        let data = schem::dust::complete(&file.data)?;
+        let data = if file.bedrock {
+            file.data
+        } else {
+            schem::dust::complete(&file.data)?
+        };
         let data = schem::lines::without(&data)?;
         remaining = remaining.checked_sub(data.len()).ok_or_else(too_large)?;
         zip.start_file(entry_name(&file.filename, &mut seen), options)?;

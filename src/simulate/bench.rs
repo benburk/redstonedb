@@ -160,6 +160,8 @@ pub(crate) struct Kind {
     pub pattern: String,
     pub reading: Option<Reading>,
     pub expected: Box<dyn Fn(&Case) -> Value>,
+    /// Output port explicitly interpreted as active low by this kind.
+    pub inverted_output: Option<usize>,
 }
 
 impl Kind {
@@ -171,6 +173,7 @@ impl Kind {
             pattern: pattern.to_owned(),
             reading: None,
             expected: Box::new(expected),
+            inverted_output: None,
         }
     }
 
@@ -610,6 +613,10 @@ fn best(
                 .enumerate()
                 .filter(|&(i, _)| inversion >> i & 1 == 1)
                 .map(|(_, &port)| interface.inputs[port].name.clone())
+                .chain(
+                    kind.inverted_output
+                        .map(|i| interface.outputs[i].name.clone()),
+                )
                 .collect();
             run
         })
@@ -916,6 +923,7 @@ pub(crate) mod testing {
                 })
                 .collect(),
             strength: 1,
+            on_strength: None,
             words: Vec::new(),
             signal_strength: false,
         }

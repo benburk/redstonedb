@@ -101,12 +101,53 @@ pub fn inspect(blocks: &Blocks) -> Report {
             })
             .collect::<Vec<_>>(),
     );
-    report.digits = digits(blocks, &mut report);
+    for run in digits(blocks, &mut report) {
+        let strengths: Vec<_> =
+            super::input_strengths(blocks, &run.bits).collect();
+        if let Some(&(_, strength)) = strengths.first() {
+            if let Some(&(_, other)) =
+                strengths.iter().find(|&&(_, power)| power != strength)
+            {
+                problem(
+                    &mut report,
+                    Rule::ConflictingInputStrength,
+                    strengths.iter().map(|&(pos, _)| pos).collect(),
+                    &format!(
+                        "The comparator input bus has conflicting strengths ({strength}ss and {other}ss)."
+                    ),
+                    &[],
+                );
+            }
+            report.inputs.push(run);
+        } else {
+            report.digits.push(run);
+        }
+    }
     unpowered_repeaters(blocks, &mut report);
-    if blocks.switches().is_empty() && report.digits.is_empty() {
+    if report.inputs.is_empty()
+        && report.digits.is_empty()
+        && blocks.switches().is_empty()
+    {
         problem(&mut report, Rule::NoInputs, Vec::new(), NO_INPUTS, &[]);
     }
     report.outputs = outputs(blocks, &mut report);
+    let supports: HashSet<_> = report
+        .outputs
+        .iter()
+        .flat_map(|r| r.bits.iter().copied())
+        .collect();
+    for input in &inputs {
+        let switch = &input.switch;
+        if switch.button && supports.contains(&switch.block) {
+            problem(
+                &mut report,
+                Rule::SharedInputOutput,
+                vec![switch.block, switch.pos],
+                "The button at {} shares block {} with an output.",
+                &[switch.pos, switch.block],
+            );
+        }
+    }
     let hard = inputs.iter().filter(|input| input.hard).count();
     if !inputs.is_empty() {
         report.notes.push(format!(
@@ -665,6 +706,39 @@ mod tests {
     use std::collections::HashMap;
 
     use super::*;
+
+    #[test]
+    fn button_and_output_need_separate_supports() {
+        let states: HashMap<Pos, String> = [
+            ([1, 0, 1], "stone"),
+            (
+                [1, 0, 2],
+                "oak_button[face=wall,facing=south,powered=false]",
+            ),
+            (
+                [1, 1, 1],
+                "repeater[delay=1,facing=west,locked=false,powered=false]",
+            ),
+            ([0, 1, 1], "stone"),
+        ]
+        .into_iter()
+        .map(|(pos, state)| (pos, format!("minecraft:{state}")))
+        .collect();
+        let report = inspect(&Blocks::from_grid([3, 2, 3], &states));
+        let problem = report
+            .faults()
+            .find(|p| p.rule == Rule::SharedInputOutput)
+            .unwrap();
+        assert_eq!(problem.at, [[1, 0, 1], [1, 0, 2]]);
+        assert!(
+            problem
+                .rule
+                .advice()
+                .unwrap()
+                .fix
+                .contains("separate input block")
+        );
+    }
 
     /// The input-block faults the check finds in an input, its lever on
     /// the south and dust to the north, with `other` beside its block, on

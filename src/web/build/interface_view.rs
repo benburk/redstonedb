@@ -401,7 +401,7 @@ fn bits(entry: &PortEntry) -> String {
 fn power(entry: &PortEntry) -> &'static str {
     let bits: Vec<&Bit> =
         entry.ports.iter().flat_map(|p| p.bits.iter()).collect();
-    if entry.ports[0].signal_strength {
+    if entry.ports[0].signal_strength || entry.ports[0].on_strength.is_some() {
         "strength"
     } else if bits.iter().all(|bit| bit.hard) {
         "hard"
@@ -542,7 +542,9 @@ fn notes(entry: &PortEntry, input: bool) -> String {
         .iter()
         .map(|name| format!("{name} signed twice"))
         .collect();
-    if input && !port.signal_strength {
+    if input && let Some(power) = port.on_strength {
+        said.push(format!("on at signal strength {power}"));
+    } else if input && !port.signal_strength {
         let strength =
             entry.ports.iter().map(|p| p.strength).max().unwrap_or(1);
         if strength > 1 {

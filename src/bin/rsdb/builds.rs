@@ -187,7 +187,8 @@ pub(super) async fn set(db: &SqlitePool, args: Set) -> Result<()> {
         let name = tag_name(db, name).await?;
         details.tags.retain(|kept| *kept != name);
     }
-    let conventional = given.conventional.unwrap_or(s.file.conventional);
+    let conventional =
+        !s.file.bedrock && given.conventional.unwrap_or(s.file.conventional);
     // Under its category, read as it was, it stays as verified as it was;
     // another category, or its file read another way, is recognized
     // afresh, as the edit page does.
@@ -204,6 +205,7 @@ pub(super) async fn set(db: &SqlitePool, args: Set) -> Result<()> {
             .await?
             .is_some_and(|report| report.passed());
     let build = details::Candidate {
+        bedrock: s.file.bedrock,
         data: &data,
         conventional,
         passes,
@@ -267,6 +269,7 @@ pub(super) async fn rejudge(db: &SqlitePool, id: &str) -> Result<()> {
         ..Details::of(&s)
     };
     let build = details::Candidate {
+        bedrock: s.file.bedrock,
         data: &data,
         conventional: s.file.conventional,
         passes: false,

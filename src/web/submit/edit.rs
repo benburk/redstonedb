@@ -175,7 +175,9 @@ pub async fn save(
         tracing::info!(id, by = user.username, ip, "new version");
     }
     // A new file, category, or width may call for a test, or another.
-    jobs::complete_soon(db, &id);
+    if !s.file.bedrock {
+        jobs::complete_soon(db, &id);
+    }
     similar::refresh_soon(db);
     Ok(after_edit(&user, &s, ready.details.visibility).into_response())
 }
@@ -256,7 +258,8 @@ async fn chosen_version(
     // is one failing its test; one otherwise unverified, or off the list,
     // as built, until a version it is recognized by verifies it.
     let listed = s.kind().is_some();
-    let standardize = s.file.conventional
+    let standardize = !s.file.bedrock
+        && s.file.conventional
         && listed
         && s.unverified.as_ref().is_none_or(|why| why.wrong);
     check_version(db, s, file, standardize)
@@ -371,7 +374,8 @@ async fn attached(
     let mut checked =
         checked.map_err(|err| format!("New version can't be read: {err:#}"))?;
     // Checked again from the file prepared, it keeps the one chosen.
-    if let Ok(original) = STANDARD.decode(original)
+    if !s.file.bedrock
+        && let Ok(original) = STANDARD.decode(original)
         && !original.is_empty()
     {
         checked.uploaded = original;
@@ -415,6 +419,9 @@ async fn version_kept(
     category: &str,
     prepared: &Prepared,
 ) -> anyhow::Result<Option<Prepared>> {
+    if s.file.bedrock {
+        return Ok(None);
+    }
     let categories = Category::all();
     let Some(listed) = Category::find(&categories, category) else {
         return Ok(None);
@@ -481,6 +488,7 @@ async fn ready_details(
         details::Candidate {
             data: &stored,
             conventional: s.file.conventional,
+            bedrock: s.file.bedrock,
             passes: same
                 && results::current(db, s)
                     .await?

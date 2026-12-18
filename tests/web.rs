@@ -2243,3 +2243,100 @@ async fn build_records_follow_ties_stacks_and_public_participation() {
     let page = fragment().send().await.unwrap().text().await.unwrap();
     assert!(!page.contains("Records held"));
 }
+
+#[tokio::test]
+async fn bedrock_upload_stays_original_and_untested() {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    let site = Site::start().await;
+    let owner = common::sign_in(&site.db, "1", "steve").await;
+    let cookie = site.session(&owner).await;
+    let source = include_bytes!("fixtures/alpha-rca.schem");
+    let mut body = b"--test\r\nContent-Disposition: form-data; name=\"bedrock\"\r\n\r\nyes\r\n--test\r\nContent-Disposition: form-data; name=\"file\"; filename=\"adder.schem\"\r\n\r\n".to_vec();
+    body.extend_from_slice(source);
+    body.extend_from_slice(b"\r\n--test--\r\n");
+    let preview = site
+        .client
+        .post(format!("{}/upload/preview", site.base))
+        .header(header::COOKIE, &cookie)
+        .header(header::CONTENT_TYPE, "multipart/form-data; boundary=test")
+        .body(body)
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    assert!(preview.contains(r#"name="bedrock" value="yes""#));
+    assert!(!preview.contains("data-simulate="));
+    let data = STANDARD.encode(source);
+    assert!(preview.contains(&data));
+    let fields = [
+        ("category", "adder"),
+        ("orientation", "horz"),
+        ("visibility", "public"),
+        ("width", "8"),
+    ];
+    let mut upload = fields.to_vec();
+    upload.extend([
+        ("data", data.as_str()),
+        ("bedrock", "yes"),
+        ("swap", "hopper"),
+    ]);
+    let response = site.multipart("/upload", &cookie, &upload).await;
+    assert_eq!(response.status(), StatusCode::SEE_OTHER);
+    let path = response.headers()[header::LOCATION].to_str().unwrap();
+    let id = path.strip_prefix("/schematics/").unwrap();
+    let saved = builds::get(&site.db, id).await.unwrap().unwrap();
+    assert!(saved.file.bedrock && saved.untested() && !saved.ranks());
+    assert!(saved.file.works_from.is_none());
+    assert_eq!(
+        site.multipart(&format!("{path}/edit"), &cookie, &fields)
+            .await
+            .status(),
+        StatusCode::SEE_OTHER
+    );
+    assert!(
+        app::ingest::results::refresh(&site.db, id, true)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let saved = builds::get(&site.db, id).await.unwrap().unwrap();
+    assert!(saved.untested());
+    let download = site
+        .get(&format!("{path}/download"), Some(&cookie))
+        .await
+        .bytes()
+        .await
+        .unwrap();
+    assert_eq!(download.as_ref(), source);
+
+    let next = include_bytes!("fixtures/alpha-cla.schem");
+    let encoded = STANDARD.encode(next);
+    let mut replacement = fields.to_vec();
+    replacement.push(("data", &encoded));
+    assert_eq!(
+        site.multipart(&format!("{path}/edit"), &cookie, &replacement)
+            .await
+            .status(),
+        StatusCode::SEE_OTHER
+    );
+    assert_eq!(
+        versions::data(&site.db, id, 2).await.unwrap().unwrap(),
+        next
+    );
+    let restored = site
+        .ask(
+            reqwest::Method::POST,
+            &format!("{path}/versions/1/restore"),
+            Some(&cookie),
+        )
+        .await;
+    assert_eq!(restored.status(), StatusCode::SEE_OTHER);
+    assert_eq!(
+        versions::data(&site.db, id, 3).await.unwrap().unwrap(),
+        source
+    );
+    let saved = builds::get(&site.db, id).await.unwrap().unwrap();
+    assert!(saved.file.bedrock && saved.untested());
+}

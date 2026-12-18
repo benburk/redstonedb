@@ -47,20 +47,19 @@ fn a_ripple_adder_slice_is_read_whole_from_its_file() {
     assert_eq!(e.logic, Some(Logic::Stateless));
 }
 
-/// A counter's clock is a lever pulsed for 2 ticks, read as it is or
-/// inverted, counting while its lever is off and resting while it is on, and
-/// its value changes only on a pulse. The first two counters built to the
-/// standard count through every value and load every value of A with their
-/// clock, but load A as their write enable turns off alone, which fails
-/// them; one, its clock inverted, counts every 2 ticks while its clock is
-/// held.
+/// The two original fixtures load on write enable release and glitch.
+/// The lever version of `LouParmi`'s f9fd671a counts in 3 ticks and loads
+/// in 4. The clocked 2026223a counts in 4 and loads in 6.
 #[test]
-#[ignore = "measures whole builds: just test-full"]
-fn a_counters_value_changes_only_on_a_clock_pulse() {
+fn counter_timing_includes_loads_and_allows_a_fixed_offset() {
     use std::sync::atomic::AtomicBool;
-    for (name, free_running) in [
-        ("counter-8-lever-clock", None),
-        ("counter-8-inverted-clock", Some(2)),
+    // The clocked fixture counts alone every 3 ticks. A mix needs 4,
+    // even though its slowest result takes 6 ticks to arrive.
+    for (name, asynchronous, latency, synced, free_running, interval) in [
+        ("counter-8-lever-clock", true, 3, false, None, 5),
+        ("counter-8-inverted-clock", true, 3, false, Some(2), 4),
+        ("counters/offset", true, 4, true, Some(2), 3),
+        ("counters/clocked", false, 6, true, Some(2), 4),
     ] {
         let raw =
             std::fs::read(format!("tests/fixtures/{name}.schem")).unwrap();
@@ -70,19 +69,23 @@ fn a_counters_value_changes_only_on_a_clock_pulse() {
         let Report::Ran(run) = app::category::Test::Counter.run(&blocks) else {
             panic!("{name} ran");
         };
-        assert!(run.wrong > 0, "{name}");
-        assert!(
-            run.examples.iter().all(|wrong| wrong
-                .op
-                .as_deref()
-                .is_some_and(|op| op.starts_with("write enable alone"))),
-            "{name}: {:?}",
-            run.examples
+        assert_eq!(run.wrong, 0, "{name}: {:?}", run.examples);
+        assert_eq!(
+            run.pattern.contains("write enable loads A"),
+            asynchronous,
+            "{name}"
         );
         let timing = app::category::Test::Counter
             .time(&blocks, &AtomicBool::new(false))
             .unwrap();
+        assert_eq!(timing.latency(), Some(latency), "{name}");
+        assert_eq!(timing.synced, synced, "{name}");
+        assert_eq!(timing.outputs[0].glitches > 0, !synced, "{name}");
         assert_eq!(timing.free_running, free_running, "{name}");
+        let measured = app::category::Test::Counter
+            .throughput(&blocks, &raw, &timing)
+            .unwrap();
+        assert_eq!(measured, Some(interval), "{name}");
     }
 }
 

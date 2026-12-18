@@ -288,6 +288,10 @@ impl Match {
                 labelled: false,
                 bits,
                 strength: 1,
+                on_strength: (!output
+                    && line.bits.iter().all(|pos| !switches.contains_key(pos)))
+                .then(|| interface::input_strength(blocks, &line.bits))
+                .flatten(),
                 words: Vec::new(),
                 signal_strength: false,
             };

@@ -3,9 +3,9 @@
 //! counting it up or down, shifting it toward its high or its low bit,
 //! loading input A into it, clearing it, or toggling it.
 //!
-//! A counter has one way to be driven: input A, as wide as its value, a
+//! A counter has input A, as wide as its value, a
 //! clock lever, whose every 2-tick pulse counts it up or down, and a write
-//! enable lever, held on through a pulse to load A instead. Its clock may
+//! enable lever. Loading A may also work without a clock pulse. Its clock may
 //! read inverted, counting while its lever is off and resting while it is
 //! on, as its test finds. A T flip-flop has one too: one bit,
 //! toggled by each pulse of its one control line. A shift register's lines
@@ -331,7 +331,6 @@ impl Machine<'_> {
     /// Pulses `way` with A as it is, watching the value held tick by tick
     /// until nothing changes: each bit's change ticks, from the pulse.
     fn watch(&mut self, way: Way) -> Result<Vec<Vec<i32>>> {
-        let width = self.lines.width;
         if let Some(held) = way.held {
             self.set(held, true);
             self.circuit.settle()?;
@@ -344,15 +343,35 @@ impl Machine<'_> {
         } else {
             self.set(way.pulse, true);
         }
+        let ticks = self.transitions(clock.then_some(way.pulse))?;
+        if !button && !clock {
+            self.set(way.pulse, false);
+            self.circuit.settle()?;
+        }
+        if let Some(held) = way.held {
+            self.set(held, false);
+            self.circuit.settle()?;
+        }
+        Ok(ticks)
+    }
+
+    /// Observe the output from a single edge. A clock pulse also has
+    /// a fixed trailing edge, even if the circuit has settled already.
+    fn transitions(&mut self, pulse: Option<usize>) -> Result<Vec<Vec<i32>>> {
+        let width = self.lines.width;
         let mut ticks: Vec<Vec<i32>> = vec![Vec::new(); width];
         let mut last = self.read();
         let mut tick = 0;
         // A clock is let off after its pulse, whatever is changing.
-        while clock && tick < PULSE.cast_signed() || self.circuit.pending() {
+        while pulse.is_some() && tick < PULSE.cast_signed()
+            || self.circuit.pending()
+        {
             self.circuit.tick();
             tick += 1;
-            if clock && tick == PULSE.cast_signed() {
-                self.set(way.pulse, false);
+            if let Some(line) = pulse
+                && tick == PULSE.cast_signed()
+            {
+                self.set(line, false);
             }
             if tick > MAX_TICKS.cast_signed() {
                 untested!(
@@ -367,14 +386,6 @@ impl Machine<'_> {
                 }
             }
             last = now;
-        }
-        if !button && !clock {
-            self.set(way.pulse, false);
-            self.circuit.settle()?;
-        }
-        if let Some(held) = way.held {
-            self.set(held, false);
-            self.circuit.settle()?;
         }
         Ok(ticks)
     }
@@ -430,21 +441,94 @@ impl Machine<'_> {
         Ok(i32::try_from(every).ok())
     }
 
-    /// Pulses the clock `count` times, each pulse `every` ticks after the
-    /// last began, as fast as a player's clock might, then lets it settle.
-    fn clocked(&mut self, line: usize, count: Value, every: u32) -> Result<()> {
-        for _ in 0..count {
-            self.set(line, true);
-            for tick in 0..every {
-                if tick == PULSE {
-                    self.set(line, false);
+    /// Stream one operation per cycle without waiting for the previous
+    /// result. The same sampling delay must read every result, even when
+    /// several operations are in flight or a later load hides a bad count.
+    fn streams(
+        &mut self,
+        drive: Drive,
+        cases: &[(Op, Value)],
+        delay: u32,
+    ) -> bool {
+        let data = self.lines.data.expect("counter input");
+        let period = drive.period;
+        let mut expected = self.read();
+        let mut samples = Vec::new();
+        let mut offsets: Vec<_> = (1..=delay + period).collect();
+        let drain = delay.div_ceil(period) as usize;
+        for cycle in 0..cases.len() + drain {
+            if let Some(&(op, value)) = cases.get(cycle) {
+                let load = op == Op::Load;
+                self.set(drive.enable, load);
+                for tick in 0..period {
+                    if tick == drive.data_at {
+                        self.circuit.set(data, value);
+                    }
+                    if tick == drive.clock_at {
+                        self.set(drive.clock, !load || drive.clock_loads);
+                    }
+                    if tick == drive.clock_at + PULSE {
+                        self.set(drive.clock, false);
+                    }
+                    if tick == drive.release {
+                        self.set(drive.enable, false);
+                    }
+                    self.circuit.tick();
+                    samples.push(self.read());
                 }
-                self.circuit.tick();
+                if drive.clock_at + PULSE == period {
+                    self.set(drive.clock, false);
+                }
+            } else {
+                self.set(drive.enable, false);
+                for _ in 0..period {
+                    self.circuit.tick();
+                    samples.push(self.read());
+                }
+            }
+            if let Some(index) = cycle.checked_sub(drain) {
+                let (action, input) = cases[index];
+                expected = action.apply(expected, input, self.lines.width);
+                let base = index * period as usize;
+                offsets.retain(|&d| samples[base + d as usize - 1] == expected);
+                if offsets.is_empty() {
+                    return false;
+                }
             }
         }
-        self.circuit.settle()?;
-        Ok(())
+        self.set(drive.enable, false);
+        self.circuit.settle().is_ok() && self.read() == expected
     }
+}
+
+/// One fixed input schedule for the entire stream, in ticks from each
+/// cycle's start. Adjacent loads can keep write enable asserted.
+#[derive(Clone, Copy)]
+struct Drive {
+    clock: usize,
+    enable: usize,
+    period: u32,
+    clock_at: u32,
+    data_at: u32,
+    release: u32,
+    clock_loads: bool,
+}
+
+fn stream_cases(count: Op, width: usize) -> Vec<(Op, Value)> {
+    let loads = counter_loads(width);
+    let mut cases = Vec::new();
+    // Try switching modes early so unsuitable schedules fail quickly.
+    for (i, &value) in loads.iter().enumerate() {
+        cases.push((Op::Load, value));
+        cases.push((count, 0));
+        if i % 2 == 1 {
+            cases.push((count, 0));
+            cases.push((Op::Load, value ^ mask(width)));
+        }
+    }
+    cases.extend(loads.into_iter().map(|v| (Op::Load, v)));
+    cases.extend((0..(mask(width) + 2).min(MOST_COUNTS)).map(|_| (count, 0)));
+    cases
 }
 
 /// What a build was found to do, and the cases that checked it.
@@ -654,24 +738,34 @@ fn counts<'a>(
         broken!("Clock: expected a pulse to count, found {first} → {got}");
     };
     let setter = (load, Op::Load);
-    let ways = vec![(clock, count), (load, Op::Load)];
+    let mut ways = vec![(clock, count), (load, Op::Load)];
     let mut tally = Tally::default();
     for &(way, op) in &ways {
         tally.check(fresh, lines, setter, way, op)?;
     }
-    // A counter's value changes only on a clock pulse: its write enable,
-    // switched on and off alone, loads nothing.
-    let alone = Way {
-        pulse: enable,
-        held: None,
-    };
+    // Choose one rule for the whole build. A partial or data-dependent
+    // load must not be excused by picking a different rule for each case.
     let mut machine = fresh()?;
-    for salt in 0..4 {
-        let data = telling(lines.width, salt);
+    let mut asynchronous = None;
+    for data in counter_loads(lines.width) {
         let before = machine.read();
-        machine.apply(alone, data)?;
-        let what = "write enable alone, no clock pulse, keeps it";
-        tally.note(before, data, before, machine.read(), what);
+        machine
+            .circuit
+            .set(lines.data.expect("counter input"), data);
+        machine.circuit.settle()?;
+        let held = machine.read();
+        machine.pulse(enable)?;
+        let got = machine.read();
+        tally.write_enable(&mut asynchronous, before, data, held, got);
+    }
+    if asynchronous == Some(true) {
+        ways.push((
+            Way {
+                pulse: enable,
+                held: None,
+            },
+            Op::Load,
+        ));
     }
     Ok(Found {
         ways,
@@ -681,12 +775,13 @@ fn counts<'a>(
     })
 }
 
-/// How often the counter in `blocks` may be clocked: the fewest ticks from
-/// one pulse's start to the next's at which a count through every value,
-/// pulse after pulse without waiting to settle, ends where it should.
-/// `None` for a shift register or a T flip-flop, not measured yet, or a
-/// counter none of whose tries ends right.
-pub fn throughput(blocks: &Blocks, kind: Kind) -> Result<Option<i32>> {
+/// Fastest tested interval supporting counts, loads and transitions
+/// between them, with one input schedule and one output sampling phase.
+pub fn throughput(
+    blocks: &Blocks,
+    kind: Kind,
+    timing: &Timing,
+) -> Result<Option<i32>> {
     if kind != Kind::Counter {
         return Ok(None);
     }
@@ -696,17 +791,57 @@ pub fn throughput(blocks: &Blocks, kind: Kind) -> Result<Option<i32>> {
     else {
         return Ok(None);
     };
-    let pulses = (mask(lines.width) + 2).min(MOST_COUNTS);
-    for every in PULSE + 1..=SLOWEST_PULSES {
-        let mut machine = machine(blocks, &interface, &lines)?;
-        let start = machine.read();
-        if machine.clocked(way.pulse, pulses, every).is_err() {
-            continue;
-        }
-        let expected =
-            (0..pulses).fold(start, |value, _| op.apply(value, 0, lines.width));
-        if machine.read() == expected {
-            return Ok(Some(every.cast_signed()));
+    let Some(enable) = found.ways.iter().find_map(|(w, _)| w.held) else {
+        return Ok(None);
+    };
+    let asynchronous = found
+        .ways
+        .iter()
+        .any(|(way, action)| *action == Op::Load && way.held.is_none());
+    let modes: &[bool] = if asynchronous {
+        &[true, false]
+    } else {
+        &[true]
+    };
+    let cases = stream_cases(op, lines.width);
+    let delay = timing
+        .outputs
+        .iter()
+        .map(|o| o.latency + o.carried)
+        .max()
+        .unwrap_or_default()
+        .max(0)
+        .cast_unsigned();
+    for period in PULSE + 1..=SLOWEST_PULSES {
+        // Try aligned inputs, then offset data or the clock. Bound the
+        // search even for a build that cannot sustain a regular stream.
+        let offsets = (0..=(period - PULSE).min(3)).flat_map(|clock_at| {
+            (0..period.min(4)).map(move |data_at| (clock_at, data_at))
+        });
+        for (clock_at, data_at) in offsets {
+            // A load triggered on release needs time with enable off.
+            // Try short pulses too, including enable alone when verified.
+            let releases = (PULSE..=period.min(delay + PULSE)).chain(
+                std::iter::once(period).filter(|_| period > delay + PULSE),
+            );
+            for release in releases {
+                for &clock_loads in modes {
+                    let drive = Drive {
+                        clock: way.pulse,
+                        enable,
+                        period,
+                        clock_at,
+                        data_at,
+                        release,
+                        clock_loads,
+                    };
+                    if machine(blocks, &interface, &lines)?
+                        .streams(drive, &cases, delay)
+                    {
+                        return Ok(Some(period.cast_signed()));
+                    }
+                }
+            }
         }
     }
     Ok(None)
@@ -889,6 +1024,25 @@ fn operations<'a>(
     Ok(found)
 }
 
+/// Alternate low and high values so an increment cannot mimic a load
+/// and both directions of each bit are exercised.
+fn counter_loads(width: usize) -> Vec<Value> {
+    if width > 8 {
+        return patterns(width);
+    }
+    (0..=mask(width) / 2)
+        .flat_map(|v| [v, mask(width) - v])
+        .collect()
+}
+
+fn load_values(width: usize) -> Vec<Value> {
+    if width <= 8 {
+        (0..=mask(width)).collect()
+    } else {
+        patterns(width)
+    }
+}
+
 /// The cases checked, and those wrong.
 #[derive(Default)]
 struct Tally {
@@ -898,6 +1052,27 @@ struct Tally {
 }
 
 impl Tally {
+    fn write_enable(
+        &mut self,
+        asynchronous: &mut Option<bool>,
+        before: Value,
+        data: Value,
+        held: Value,
+        got: Value,
+    ) {
+        if before != data && held == before {
+            asynchronous.get_or_insert(got == data);
+        }
+        let loads = *asynchronous == Some(true);
+        if held != before {
+            self.note(before, data, before, held, "A alone keeps it");
+        } else if loads {
+            self.note(before, data, data, got, "write enable alone loads A");
+        } else {
+            self.note(before, data, before, got, "write enable alone keeps it");
+        }
+    }
+
     /// Counts a case: `got` from `before` with `data` on A, where `expected`
     /// was due, made as `what` says.
     fn note(
@@ -955,11 +1130,7 @@ impl Tally {
             }
             return Ok(());
         }
-        let values: Vec<Value> = if width <= 8 {
-            (0..=mask(width)).collect()
-        } else {
-            patterns(width)
-        };
+        let values = load_values(width);
         // Counting to each value is slow, so fewer are tried.
         let tried = if setter.1 == Op::Load {
             values.len()
@@ -1035,7 +1206,7 @@ fn run(lines: &Lines, found: Found) -> Run {
 }
 
 /// How fast the counter or shift register in `blocks` changes its value:
-/// for its counting or shifting operation, tick by tick from each pulse
+/// for its count and load or its shift, tick by tick from each pulse
 /// until nothing changes, over a count through every value, or shifts from
 /// many. Meant for one whose cases all came out right.
 pub fn time(
@@ -1076,11 +1247,67 @@ pub fn time(
         let ticks = carried.arrived(lines.state, &machine.watch(way)?);
         clocked.add(&ticks);
     }
+    let mut consistent = true;
+    if kind == Kind::Counter {
+        let Some(enable) = load.and_then(|w| w.held) else {
+            bail!("Timing: missing counter write enable");
+        };
+        let asynchronous = found
+            .ways
+            .iter()
+            .any(|(w, op)| *op == Op::Load && w.held.is_none());
+        consistent = fixed_delay(&clocked.settles);
+        let start = clocked.settles.len();
+        // A fixed difference between count and load can be compensated
+        // by moving the control pulse. Variation within either cannot.
+        let mut loader = fresh()?;
+        let mut load_edge = None;
+        for data in counter_loads(width) {
+            if cancel.load(Ordering::Relaxed) {
+                bail!("Timing cancelled");
+            }
+            loader.circuit.set(lines.data.expect("counter input"), data);
+            loader.circuit.settle()?;
+            loader.set(enable, true);
+            let opening = loader.transitions(None)?;
+            let pulse = if asynchronous {
+                Vec::new()
+            } else {
+                loader.watch(way)?
+            };
+            loader.set(enable, false);
+            let closing = loader.transitions(None)?;
+            let mut changes = vec![Vec::new(); width];
+            // Measure from the edge that causes the change, excluding
+            // arbitrary time spent holding write enable. Keep every flip.
+            for (edge, ticks) in [opening, pulse, closing].iter().enumerate() {
+                if ticks.iter().all(Vec::is_empty) {
+                    continue;
+                }
+                consistent &= *load_edge.get_or_insert(edge) == edge;
+                for (bit, flips) in changes.iter_mut().zip(ticks) {
+                    bit.extend_from_slice(flips);
+                }
+            }
+            // Edge-relative times can overlap. Retain the worst delay
+            // even for a bit that changes again on release.
+            for bit in &mut changes {
+                bit.sort_unstable();
+            }
+            clocked.add(&carried.arrived(lines.state, &changes));
+        }
+        consistent &= fixed_delay(&clocked.settles[start..]);
+    }
     let mut timing = clocked.timing(&lines, way, carried.port(lines.state));
+    timing.synced &= consistent;
     if kind == Kind::Counter {
         timing.free_running = fresh()?.free_running(way.pulse, op)?;
     }
     Ok(timing)
+}
+
+fn fixed_delay(delays: &[i32]) -> bool {
+    delays.windows(2).all(|pair| pair[0] == pair[1])
 }
 
 /// The changes of the value held, each pulse's, as they are timed.
@@ -1206,9 +1433,9 @@ impl Runs for Kind {
         &self,
         blocks: &Blocks,
         _data: &[u8],
-        _timing: &Timing,
+        timing: &Timing,
     ) -> Result<Option<i32>> {
-        throughput(blocks, *self)
+        throughput(blocks, *self, timing)
     }
 
     fn time(
@@ -1224,6 +1451,28 @@ impl Runs for Kind {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_counter_cannot_switch_load_modes_or_follow_unselected_data() {
+        for (first, second) in [(1, 1), (0, 2)] {
+            let mut tally = Tally::default();
+            let mut mode = None;
+            tally.write_enable(&mut mode, 0, 0, 0, 0);
+            assert_eq!(mode, None);
+            tally.write_enable(&mut mode, 0, 1, 0, first);
+            assert_eq!(tally.wrong, 0);
+            tally.write_enable(&mut mode, first, 2, first, second);
+            assert_eq!(tally.wrong, 1);
+            tally.write_enable(&mut mode, 0, 1, 1, 1);
+            assert_eq!(tally.wrong, 2);
+        }
+    }
+
+    #[test]
+    fn a_data_dependent_delay_is_not_fixed() {
+        assert!(fixed_delay(&[4, 4, 4]));
+        assert!(!fixed_delay(&[4, 3, 4]));
+    }
 
     /// From a telling value, with A all off, as a count, clear, or shift
     /// is tried, each gives a value of its own; a load is told by giving

@@ -77,33 +77,15 @@ async fn checked(
     standardize: bool,
     leaving: Option<&str>,
 ) -> anyhow::Result<Checked> {
-    // An adder's or register's inputs are its levers and buttons, given
-    // their roles by probing before standardizing, as an upload's are.
-    let coloured = if standardize {
-        publish::probed(file, &s.category).await?
-    } else {
-        file.to_vec()
-    };
     let current = versions::current_file(db, &s.id).await?.unwrap_or_default();
     let current = Blocks::read(&current)?;
-    // Saved again from the game, it may lie another way than the version
-    // before: it is compared turned and mirrored as matches that best.
-    let mut best: Option<(Prepared, Comparison)> = None;
-    for mirrored in [false, true] {
-        for quarters in 0..4 {
-            let turned = turn::turned(&coloured, Turn { mirrored, quarters })?;
-            let prepared =
-                prepare::prepare_for(&turned, Purpose::of(s, standardize))?;
-            let comparison = compare(&current, &prepared.blocks);
-            if best
-                .as_ref()
-                .is_none_or(|(_, b)| comparison.changed < b.changed)
-            {
-                best = Some((prepared, comparison));
-            }
-        }
-    }
-    let (prepared, comparison) = best.expect("it was compared at least once");
+    let (prepared, comparison) = if s.file.bedrock {
+        let prepared = prepare::prepare_for(file, Purpose::Bedrock)?;
+        let comparison = compare(&current, &prepared.blocks);
+        (prepared, comparison)
+    } else {
+        aligned(&current, s, file, standardize).await?
+    };
     let warnings = warnings(comparison);
     let mut refusals = Vec::new();
     // Only problems the current version doesn't have count against it, so
@@ -111,7 +93,7 @@ async fn checked(
     // function's, as an upload's, colour playing no part: inputs are its
     // levers, buttons, and comparators with air behind, and outputs its
     // repeaters and comparators facing air.
-    if s.file.conventional {
+    if !s.file.bedrock && s.file.conventional {
         // Dust on top of an input is a fault only on a data input, which
         // probing a recognized build checks.
         let current = inspect::inspect(&current);
@@ -140,7 +122,7 @@ async fn checked(
         Some((other, _)) if leaving == Some(other.as_str()) => {}
         Some(_) => refusals
             .push("File already on the site as another build".to_owned()),
-        None => {
+        None if !s.file.bedrock => {
             // Laid the same as a version before, only how its levers stood
             // and its power differing, it is that version again, which
             // comes to rest with its inputs at logical 0 all the same.
@@ -150,6 +132,7 @@ async fn checked(
                 ));
             }
         }
+        None => {}
     }
     Ok(Checked {
         prepared,
@@ -158,6 +141,41 @@ async fn checked(
         refusals,
         warnings,
     })
+}
+
+/// Checks the Java file in each orientation and keeps the closest match
+/// to the current version.
+async fn aligned(
+    current: &Blocks,
+    s: &Build,
+    file: &[u8],
+    standardize: bool,
+) -> anyhow::Result<(Prepared, Comparison)> {
+    // An adder's or register's inputs are its levers and buttons, given
+    // their roles by probing before standardizing, as an upload's are.
+    let coloured = if standardize {
+        publish::probed(file, &s.category).await?
+    } else {
+        file.to_vec()
+    };
+    // Saved again from the game, it may lie another way than the version
+    // before: it is compared turned and mirrored as matches that best.
+    let mut best: Option<(Prepared, Comparison)> = None;
+    for mirrored in [false, true] {
+        for quarters in 0..4 {
+            let turned = turn::turned(&coloured, Turn { mirrored, quarters })?;
+            let prepared =
+                prepare::prepare_for(&turned, Purpose::of(s, standardize))?;
+            let comparison = compare(current, &prepared.blocks);
+            if best
+                .as_ref()
+                .is_none_or(|(_, b)| comparison.changed < b.changed)
+            {
+                best = Some((prepared, comparison));
+            }
+        }
+    }
+    Ok(best.expect("it was compared at least once"))
 }
 
 /// Moves build `from`'s current file into build `into` as its next version,
@@ -174,6 +192,11 @@ pub async fn merge(
 ) -> anyhow::Result<Result<i64, Vec<String>>> {
     if from.id == into.id {
         return Ok(Err(vec!["Can't merge a build into itself".to_owned()]));
+    }
+    if from.file.bedrock != into.file.bedrock {
+        return Ok(Err(vec![
+            "Can't merge builds of different editions".to_owned(),
+        ]));
     }
     let Some(number) = versions::list(db, &from.id)
         .await?

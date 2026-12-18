@@ -12,7 +12,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use mchprs_blocks::{
     BlockDirection, BlockFace, BlockPos,
     block_entities::{BlockEntity, ContainerType},
-    blocks::Block,
+    blocks::{Block, LeverFace},
 };
 use mchprs_redpiler::{
     Compiler, CompilerInput, CompilerOptions, TaskMonitor,
@@ -66,7 +66,7 @@ pub struct Circuit {
 /// behind a comparator per digit.
 enum Drive {
     Levers(Vec<Lever>),
-    Strengths(Vec<Driver>),
+    Strengths(Vec<Driver>, Option<u8>),
 }
 
 /// A lever, or a button, which `set` leaves alone and `press` presses.
@@ -112,6 +112,27 @@ enum Mode {
     /// read, the blocks [`read_at`] gives, while every repeater, torch, and
     /// comparator keeps its own.
     Outputs,
+}
+
+/// Each output's supports, least significant first, and whether the
+/// component on each support produces a digit.
+fn read_outputs(
+    world: &TestWorld,
+    interface: &Interface,
+    digits: bool,
+) -> Result<Vec<(Vec<BlockPos>, bool)>> {
+    interface.outputs.iter().map(|port| {
+        let mut supports = Vec::with_capacity(port.bits.len());
+        for bit in &port.bits {
+            let support = at(bit.pos);
+            let above = world.get_block(support.offset(BlockFace::Top));
+            if !matches!(above, Block::Repeater(_) | Block::Comparator(_)) {
+                broken!("Output {}: expected a repeater or comparator on each bit's block, found a block without one", port.name);
+            }
+            supports.push(support);
+        }
+        Ok((supports, (digits && shows_digits(interface, port)) || port.signal_strength))
+    }).collect()
 }
 
 /// The blocks of `outputs` a test reads as the world holds them: the
@@ -193,7 +214,12 @@ impl Circuit {
         let digits = interface.inputs.iter().any(|port| port.signal_strength);
         // Its levers as saved and no digit's driver placed, it settles as
         // it did last time, kept as `SETTLED` keeps it.
-        let plain = !digits && held.is_empty();
+        let analog = digits
+            || interface
+                .inputs
+                .iter()
+                .any(|port| port.on_strength.is_some());
+        let plain = !analog && held.is_empty();
         let mut world = if plain {
             settled_world(blocks)?
         } else {
@@ -204,9 +230,10 @@ impl Circuit {
             .inputs
             .iter()
             .map(|port| {
-                if port.signal_strength {
-                    drivers(blocks, &mut world, port, &mut taken)
-                        .map(Drive::Strengths)
+                if port.signal_strength || port.on_strength.is_some() {
+                    drivers(blocks, &mut world, port, &mut taken).map(
+                        |drivers| Drive::Strengths(drivers, port.on_strength),
+                    )
                 } else {
                     levers(blocks, port).map(Drive::Levers)
                 }
@@ -216,46 +243,9 @@ impl Circuit {
             hold(&mut world, &mut inputs, held);
             settle_world(&mut world, world_size(blocks))?;
         }
-        let outputs: Vec<(Vec<BlockPos>, bool)> = interface
-            .outputs
-            .iter()
-            .map(|port| {
-                let blocks = port
-                    .bits
-                    .iter()
-                    .map(|bit| {
-                        // A bit is read only by what stands on its block,
-                        // the component carrying it out of the build, never
-                        // by the block's own power.
-                        let above =
-                            world.get_block(at(bit.pos).offset(BlockFace::Top));
-                        let read = matches!(
-                            above,
-                            Block::Repeater(_) | Block::Comparator(_)
-                        );
-                        // A build so wired breaks the conventions, so it
-                        // fails rather than going untested.
-                        if !read {
-                            broken!(
-                                "Output {}: expected a repeater or \
-                                 comparator on each bit's block, found a \
-                                 block without one",
-                                port.name
-                            );
-                        }
-                        Ok(at(bit.pos))
-                    })
-                    .collect::<Result<_>>()?;
-                Ok((
-                    blocks,
-                    digits && shows_digits(interface, port)
-                        || port.signal_strength,
-                ))
-            })
-            .collect::<Result<_>>()?;
-        // A digit is driven only through Redpiler, by an analog lever, so a
-        // build taking digits compiles even to run block by block.
-        let compiler = if mode == Mode::InWorld && !digits {
+        let outputs = read_outputs(&world, interface, digits)?;
+        // Comparator inputs use analog levers in Redpiler, even in a trace.
+        let compiler = if mode == Mode::InWorld && !analog {
             None
         } else {
             // Redpiler panics on a circuit it cannot compile, such as one
@@ -295,13 +285,19 @@ impl Circuit {
                 }
             }
         };
-        Ok(Circuit {
+        let mut circuit = Circuit {
             world,
             compiler,
             inputs,
             outputs,
             held: Vec::new(),
-        })
+        };
+        if analog {
+            for &(port, value) in held {
+                circuit.set(port, value);
+            }
+        }
+        Ok(circuit)
     }
 
     /// Sets input `port` to `value`, flipping the levers that change, or
@@ -327,10 +323,13 @@ impl Circuit {
                     }
                 }
             }
-            Drive::Strengths(drivers) => {
+            Drive::Strengths(drivers, on_strength) => {
                 for (i, driver) in drivers.iter_mut().enumerate() {
                     #[allow(clippy::cast_possible_truncation)]
-                    let digit = (value >> (4 * i) & 15) as u8;
+                    let digit = match on_strength {
+                        Some(power) => *power * u8::from(value >> i & 1 == 1),
+                        None => (value >> (4 * i) & 15) as u8,
+                    };
                     if driver.value != digit
                         && let Some(compiler) = &mut self.compiler
                     {
@@ -634,7 +633,7 @@ impl Circuit {
             .iter()
             .map(|drive| match drive {
                 Drive::Levers(_) => 0,
-                Drive::Strengths(_) => 1,
+                Drive::Strengths(..) => 1,
             })
             .collect()
     }
@@ -679,9 +678,18 @@ impl Circuit {
     }
 
     /// Whether the circuit uses the block at `pos` beyond what stands on
-    /// it: a torch hangs on a side of it, or a repeater or comparator
+    /// it: a lever or torch hangs on it, or a repeater or comparator
     /// beside it reads it.
     fn in_use(&self, pos: BlockPos) -> bool {
+        if matches!(
+            self.world.get_block(pos.offset(BlockFace::Bottom)),
+            Block::Lever {
+                face: LeverFace::Ceiling,
+                ..
+            }
+        ) {
+            return true;
+        }
         [
             BlockDirection::North,
             BlockDirection::South,
@@ -691,7 +699,12 @@ impl Circuit {
         .into_iter()
         .any(|side| {
             match self.world.get_block(pos.offset(side.block_face())) {
-                Block::RedstoneWallTorch { facing, .. } => facing == side,
+                Block::Lever {
+                    face: LeverFace::Wall,
+                    facing,
+                    ..
+                }
+                | Block::RedstoneWallTorch { facing, .. } => facing == side,
                 // A diode faces the side it reads from.
                 Block::Repeater(r) => r.facing == side.opposite(),
                 Block::Comparator(c) => c.facing == side.opposite(),
@@ -967,12 +980,13 @@ pub(crate) fn node_place(node: &CompileNode) -> Option<Pos> {
 pub fn compiled(blocks: &Blocks) -> Result<Compiled> {
     let graph = compile_graph(blocks)?;
     let pos = node_place;
-    let read: HashSet<Pos> = crate::interface::read(blocks)
+    let interface = crate::interface::read(blocks);
+    let read: HashSet<Pos> = interface
         .outputs
         .iter()
         .flat_map(|p| p.bits.iter().map(|b| schem::step(b.pos, Direction::Up)))
         .collect();
-    let kinds = graph
+    let mut kinds: BTreeMap<_, _> = graph
         .node_indices()
         .filter(|&i| graph[i].ty != NodeType::Wire)
         .filter_map(|i| {
@@ -987,6 +1001,17 @@ pub fn compiled(blocks: &Blocks) -> Result<Compiled> {
             Some((pos(node)?, kind))
         })
         .collect();
+    // A different on strength changes the truth table even when none
+    // of the wiring changes. Do not reuse a result for the old sign.
+    for port in &interface.inputs {
+        if let Some(power) = port.on_strength {
+            for bit in &port.bits {
+                let at = schem::step(bit.pos, Direction::Up);
+                let kind = kinds.entry(at).or_default();
+                *kind = format!("{kind} input {power}ss");
+            }
+        }
+    }
     let mut links = BTreeMap::new();
     for edge in graph.all_edges() {
         let ends = (pos(&graph[edge.source()]), pos(&graph[edge.target()]));

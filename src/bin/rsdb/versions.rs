@@ -48,6 +48,9 @@ impl Standardizing {
 /// prints what changed; see [`refile`].
 pub(super) async fn reread(db: &SqlitePool, id: &str) -> Result<()> {
     let s = load(db, id).await?;
+    if s.file.bedrock {
+        return Ok(());
+    }
     let stored = versions::current_file(db, id)
         .await?
         .context("schematic vanished")?;
@@ -66,7 +69,7 @@ async fn refile(
     standardize: bool,
 ) -> Result<()> {
     let probed;
-    let file = if standardize {
+    let file = if standardize && !s.file.bedrock {
         probed = publish::probed(file, &s.category).await?;
         &probed
     } else {
@@ -79,11 +82,7 @@ async fn refile(
         s.file.works_from.as_deref(),
         s.file.works_from_by.as_deref(),
     );
-    let read = (
-        Some(facts.torches),
-        Some(facts.works_from.release),
-        facts.works_from.because.as_deref(),
-    );
+    let read = (Some(facts.torches), facts.release(), facts.because());
     let size = &prepared.size;
     let size = (size.x.into(), size.y.into(), size.z.into());
     let rewritten = prepared.sha256 != s.file.sha256;
@@ -221,7 +220,7 @@ async fn next_version(
     // as on the site.
     let categories = Category::all();
     let verified = match Category::find(&categories, &s.category) {
-        Some(category) if !s.verified() => {
+        Some(category) if !s.file.bedrock && !s.verified() => {
             publish::verified_by(
                 category,
                 &checked.prepared,
@@ -265,7 +264,9 @@ pub(super) async fn prune(
 ) -> Result<()> {
     let s = load(db, id).await?;
     let name = format!("{}  {}", &id[..8], s.filename());
-    if app::category::Test::of(&s.category, s.specs.width).is_none() {
+    if s.file.bedrock
+        || app::category::Test::of(&s.category, s.specs.width).is_none()
+    {
         return Ok(());
     }
     let data = versions::current_file(db, id)

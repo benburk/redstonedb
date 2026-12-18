@@ -26,6 +26,7 @@ pub enum Rule {
     NoOutputs,
     /// A signal-strength input with nothing under it in the file.
     InputAtBottom,
+    ConflictingInputStrength,
     /// An output with nothing under it in the file.
     OutputAtBottom,
     /// A lever or button on the top or bottom of its block that also
@@ -38,6 +39,7 @@ pub enum Rule {
     InputBlockNotSolid,
     SwitchTouchesRedstone,
     InputBlockWiring,
+    SharedInputOutput,
     InputDrivesNothing,
     /// A repeater with air behind it, which nothing can power: an input
     /// missing its lever and the block it hangs on.
@@ -101,12 +103,14 @@ impl Rule {
             Rule::NoInputs => "no inputs",
             Rule::NoOutputs => "no outputs",
             Rule::InputAtBottom => "input at the bottom",
+            Rule::ConflictingInputStrength => "conflicting input strengths",
             Rule::OutputAtBottom => "output at the bottom",
             Rule::SwitchOnTopOrBottom => "switch on top or bottom",
             Rule::DataSwitchOnTopOrBottom => "data input on top or bottom",
             Rule::InputBlockNotSolid => "input block not solid",
             Rule::SwitchTouchesRedstone => "switch touches redstone",
             Rule::InputBlockWiring => "input block wiring",
+            Rule::SharedInputOutput => "shared input and output block",
             Rule::InputDrivesNothing => "input drives nothing",
             Rule::RepeaterWithoutInput => "repeater with nothing behind",
             Rule::NoRoomForRepeater => "no room for a repeater",
@@ -154,13 +158,15 @@ impl Rule {
             | Rule::DataSwitchOnTopOrBottom
             | Rule::InputBlockNotSolid
             | Rule::SwitchTouchesRedstone
+            | Rule::SharedInputOutput
             | Rule::InputBlockWiring
             | Rule::InputDrivesNothing
             | Rule::RepeaterWithoutInput
             | Rule::NoRoomForRepeater
             | Rule::BlockBehindLever
             | Rule::NotBusDrivable
-            | Rule::WithoutLevers => Some("data-inputs"),
+            | Rule::WithoutLevers
+            | Rule::ConflictingInputStrength => Some("data-inputs"),
             Rule::Buses => Some("buses"),
             Rule::HexLines
             | Rule::RegisterControls
@@ -200,6 +206,9 @@ impl Rule {
             Rule::SwitchTouchesRedstone => {
                 "Move the lever so it touches only its own block."
             }
+            Rule::SharedInputOutput => {
+                "Move the lever or button to a separate input block."
+            }
             Rule::InputBlockWiring => {
                 "Wire the input's block in from the side, with no redstone \
                  above or below it."
@@ -217,6 +226,9 @@ impl Rule {
             }
             Rule::NotBusDrivable => {
                 "Leave room for a repeater where the lever is."
+            }
+            Rule::ConflictingInputStrength => {
+                "Use one strength for all signs on the same comparator input bus."
             }
             Rule::HexLines => {
                 "Give each hex digit a comparator with air behind it, and \

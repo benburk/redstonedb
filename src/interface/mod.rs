@@ -65,6 +65,8 @@ pub struct Port {
     /// The weakest signal strength that drives an input correctly, from a
     /// sign token such as `4ss` on any of its bits.
     pub strength: u8,
+    /// A binary input's declared strength when on. Off is always zero.
+    pub on_strength: Option<u8>,
     /// The words on its signs, lowercase, split at spaces, line breaks, and
     /// commas, such as an ALU control line's operations `and nand sub`;
     /// empty when it has none.
@@ -126,7 +128,9 @@ impl Bit {
         switches: &HashMap<Pos, Switch>,
         pos: Pos,
     ) -> Self {
-        let switch = &switches[&pos];
+        let Some(switch) = switches.get(&pos) else {
+            return Self::at(pos);
+        };
         Bit {
             pos,
             entry: Some(switch.side),
@@ -617,10 +621,7 @@ fn found(blocks: &Blocks, roles: &Roles) -> Found {
         .into_iter()
         .filter(|output| held(output.at))
         .map(repeater_outputs::Output::block)
-        .filter(|&block| {
-            !feeds.contains_key(&block)
-                && roles.get(block).is_some_and(|role| !role.input())
-        })
+        .filter(|&block| roles.output(block).is_some())
         .collect();
     Found { feeds, outputs }
 }
@@ -818,7 +819,7 @@ fn ports(
     let mut buses: BTreeMap<(bool, Option<Role>), Vec<Pos>> = BTreeMap::new();
     for pos in members.into_iter().filter(|pos| !in_row.contains(pos)) {
         let lines = signs.get(&pos).copied().unwrap_or_default();
-        let role = roles.get(pos);
+        let role = roles.for_line(pos, line);
         match sign_name(lines).filter(|_| role == Some(line)) {
             Some(name) => {
                 // The line, and any row it names.
@@ -873,15 +874,22 @@ fn line_rows(
     signs: &HashMap<Pos, &[String]>,
     line: Role,
 ) -> HashMap<Pos, Vec<Pos>> {
-    let named = |pos: &Pos| signs.get(pos).and_then(|l| sign_name(l)).is_some();
-    let of_line: Vec<Pos> = members
+    let mut signed = Vec::new();
+    let mut unsigned = HashSet::new();
+    for &pos in members
         .iter()
-        .copied()
-        .filter(|&pos| roles.get(pos) == Some(line))
-        .collect();
-    let signed: Vec<Pos> = of_line.iter().copied().filter(named).collect();
-    let unsigned: HashSet<Pos> =
-        of_line.into_iter().filter(|pos| !named(pos)).collect();
+        .filter(|&&pos| roles.for_line(pos, line) == Some(line))
+    {
+        match signs.get(&pos).and_then(|lines| sign_name(lines)) {
+            // Scalar flags neither name a row nor join another flag's row.
+            Some(name)
+                if line == Role::Status && colour::is_status_name(&name) => {}
+            Some(_) => signed.push(pos),
+            None => {
+                unsigned.insert(pos);
+            }
+        }
+    }
     rows(&signed, &unsigned)
 }
 
@@ -979,10 +987,14 @@ fn port(
     let inverted_line = lines.iter().any(|l| l.trim() == "inverted");
     let words = sign_words(lines);
     let feed = |pos: Pos| feeds.and_then(|feeds| feeds.get(&pos));
-    let signal_strength = !members.is_empty()
+    let comparator = !members.is_empty()
         && members
             .iter()
             .all(|&pos| matches!(feed(pos), Some(Feed::Strength { .. })));
+    let on_strength = comparator
+        .then(|| input_strength(blocks, &members))
+        .flatten();
+    let signal_strength = comparator && on_strength.is_none();
     let bits = members
         .iter()
         .map(|&pos| {
@@ -1012,6 +1024,7 @@ fn port(
         labelled: false,
         bits,
         strength: lines.iter().find_map(|l| strength(l)).unwrap_or(1),
+        on_strength,
         words,
         signal_strength,
     }
@@ -1038,7 +1051,8 @@ pub fn operation(word: &str) -> Option<&'static str> {
     })
 }
 
-/// The port a sign names: its first line with a name on it, so a name
+/// An operation list names the port with every operation across all four
+/// lines. Other labels use the first line with a name on it, so a name
 /// written on any line counts, as people often centre one word on the
 /// second. A token is no name: `lsb` and `msb` mark an end of a bus, and
 /// `4ss` gives a strength. A note names nothing: a sign with words on more
@@ -1056,13 +1070,14 @@ pub fn sign_name(lines: &[String]) -> Option<String> {
         })
         .collect();
     let first = named.first()?;
-    let operations = || {
-        named
-            .iter()
-            .flat_map(|line| line.split_whitespace())
-            .all(|word| operation(word).is_some())
-    };
-    (named.len() <= 2 || operations()).then(|| first.clone())
+    // Use the verifier's tokenization here too. In particular, a comma
+    // at a line break must not turn a long operation list into a note.
+    let mut words = sign_words(lines);
+    words.retain(|word| word != "inverted");
+    if !words.is_empty() && words.iter().all(|word| operation(word).is_some()) {
+        return Some(words.join(" "));
+    }
+    (named.len() <= 2).then(|| first.clone())
 }
 
 /// The words on a sign's `lines`, lowercase, split at spaces, line breaks,
@@ -1096,6 +1111,41 @@ pub fn order_mark(blocks: &Blocks, pos: Pos) -> Option<&'static str> {
 /// A strength token such as `4ss`.
 fn strength(line: &str) -> Option<u8> {
     line.trim().strip_suffix("ss")?.parse().ok()
+}
+
+/// Where to put a strength sign, on the back of the supported comparator.
+pub(crate) fn comparator_sign(blocks: &Blocks, support: Pos) -> Option<Pos> {
+    let at = schem::step(support, Direction::Up);
+    let comparator = repeater_outputs::strength_input(blocks, at)?;
+    let sign = schem::step(support, comparator.facing);
+    (blocks.sign_block(sign) == Some(support)).then_some(sign)
+}
+
+/// The binary on strengths signed for a comparator bus, by sign position.
+pub(crate) fn input_strengths<'a>(
+    blocks: &'a Blocks,
+    members: &'a [Pos],
+) -> impl Iterator<Item = (Pos, u8)> + 'a {
+    members
+        .iter()
+        .filter_map(|&support| {
+            let pos = comparator_sign(blocks, support)?;
+            Some((pos, blocks.signs.get(&pos)?))
+        })
+        .flat_map(|(pos, lines)| {
+            lines.iter().filter_map(move |line| {
+                strength(&line.to_ascii_lowercase())
+                    .filter(|n| (1..=15).contains(n))
+                    .map(|n| (pos, n))
+            })
+        })
+}
+
+/// One strength establishes the whole bus's on strength.
+pub(crate) fn input_strength(blocks: &Blocks, members: &[Pos]) -> Option<u8> {
+    let mut strengths = input_strengths(blocks, members);
+    let first = strengths.next()?.1;
+    strengths.all(|(_, power)| power == first).then_some(first)
 }
 
 /// The axis `members` spread furthest along, which a bus runs along even
@@ -1239,12 +1289,38 @@ mod tests {
         assert_eq!(
             sign_name(&lines(["or nor and nand", "asr rsh", "", ""]))
                 .as_deref(),
-            Some("or nor and nand")
+            Some("or nor and nand asr rsh")
         );
         assert_eq!(
             sign_name(&lines(["add sub", "nadd", "nsub", "and or"])).as_deref(),
-            Some("add sub")
+            Some("add sub nadd nsub and or")
         );
+    }
+
+    #[test]
+    fn operation_lists_use_all_four_lines_with_or_without_commas() {
+        let sign =
+            lines(["ADD, SUB,", "NADD NSUB", "AND,OR,XOR", "XNOR RSH ASR"]);
+        assert_eq!(
+            sign_name(&sign).as_deref(),
+            Some("add sub nadd nsub and or xor xnor rsh asr")
+        );
+        assert_eq!(
+            sign_name(&lines(["inverted", "AND", "OR", "XOR"])).as_deref(),
+            Some("and or xor")
+        );
+    }
+
+    #[test]
+    fn scalar_flag_signs_do_not_claim_a_neighbour() {
+        let pins = [[1, 18, 1], [1, 18, 4]];
+        let mut roles = Roles::default();
+        roles.mark(Role::Status, &pins);
+        for name in ["COUT", "SLT", "overflow", "zero", "shift out"] {
+            let label = lines([name, "", "", ""]);
+            let signs = HashMap::from([(pins[0], label.as_slice())]);
+            assert!(line_rows(&roles, &pins, &signs, Role::Status).is_empty());
+        }
     }
 
     #[test]

@@ -541,6 +541,28 @@ fn an_adders_timing_does_not_depend_on_which_operand_is_a() {
     }
 }
 
+#[test]
+fn an_alu_uses_operations_on_all_four_sign_lines() {
+    let mut alu = blocks("alu-8-ops-raw");
+    let selector = alu
+        .signs
+        .values_mut()
+        .find(|lines| lines[0] == "or nor xnor")
+        .unwrap();
+    *selector = ["OR, NOR,", "XNOR", "RSH ASR", "ADD SUB"]
+        .map(str::to_owned)
+        .to_vec();
+    assert!(interface::read(&alu).inputs.iter().any(
+        |port| port.control() && port.name == "or nor xnor rsh asr add sub"
+    ));
+    let run = Test::Alu.quick(&alu).unwrap();
+    assert_eq!(
+        run.pattern,
+        "add, sub, and, or, xor, nand, nor, xnor, shr, asr"
+    );
+    assert_eq!(run.wrong, 0);
+}
+
 /// From Schemati: eleven control lines, seven saved on, each sign naming
 /// the operations its line takes part in, its status lines signed carry
 /// out, overflow, and lsb shift out. Every result and status comes out

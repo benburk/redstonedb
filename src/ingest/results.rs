@@ -61,7 +61,9 @@ async fn adopt(
 /// not verified as its category, that test whatever its width, to say what
 /// keeps it from being recognized as one.
 pub fn test_for(s: &Build) -> Option<Test> {
-    if s.verified() {
+    if s.file.bedrock {
+        None
+    } else if s.verified() {
         Test::of(&s.category, s.specs.width)
     } else {
         category::behaviour(&s.category).test
@@ -105,6 +107,10 @@ pub async fn refresh(
     again: bool,
 ) -> Result<Option<Report>> {
     let s = builds::get(db, id).await?.context("no such schematic")?;
+    if s.file.bedrock {
+        results::clear(db, id).await?;
+        return Ok(None);
+    }
     let data = current_file(db, &s).await?;
     if !again {
         adopt(db, id, (&data, &s.file.sha256), (&s.stacking, s.buses()))
@@ -186,7 +192,7 @@ pub async fn current_file(db: &SqlitePool, s: &Build) -> Result<Vec<u8>> {
     let data = versions::current_file(db, &s.id)
         .await?
         .context("schematic vanished")?;
-    if Blocks::read(&data)?.roles.is_some() {
+    if s.file.bedrock || Blocks::read(&data)?.roles.is_some() {
         return Ok(data);
     }
     let category = s.category.clone();
@@ -385,6 +391,7 @@ async fn standardized(
         ..Details::of(s)
     };
     let build = details::Candidate {
+        bedrock: s.file.bedrock,
         data: &read.data,
         conventional: true,
         passes: true,
@@ -675,6 +682,9 @@ pub async fn finish(db: &SqlitePool, id: &str) -> Result<()> {
 /// build the site can't read is left as it came.
 pub async fn keep_needs(db: &SqlitePool, id: &str) -> Result<()> {
     let s = builds::get(db, id).await?.context("no such schematic")?;
+    if s.file.bedrock {
+        return Ok(());
+    }
     let data = current_file(db, &s).await?;
     if !carries_roles(&data) {
         return Ok(());

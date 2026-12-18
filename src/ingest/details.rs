@@ -27,6 +27,7 @@ use sqlx::SqlitePool;
 pub struct Candidate<'a> {
     /// What the stacking must fit.
     pub data: &'a [u8],
+    pub bedrock: bool,
     /// Whether it follows the conventions, which lets the simulation
     /// decide how a build of some categories stacks.
     pub conventional: bool,
@@ -40,6 +41,7 @@ impl<'a> Candidate<'a> {
     pub fn of(prepared: &'a Prepared) -> Self {
         Candidate {
             data: &prepared.data,
+            bedrock: prepared.bedrock,
             conventional: prepared.conventional,
             passes: false,
         }
@@ -150,12 +152,16 @@ async fn ready(
     }
     keep_what_applies(&mut details, &category, listed);
 
-    // Only a build of a category the site recognizes builds of is
-    // unverified as one.
-    if !listed {
-        details.unverified = None;
+    if build.bedrock {
+        details.unverified =
+            Some(Reason::untested("Bedrock Edition is not simulated."));
+        details.stacking.clear();
+    } else {
+        if !listed {
+            details.unverified = None;
+        }
+        evaluated(&category, &mut details, build).await?;
     }
-    evaluated(&category, &mut details, build).await?;
     let policy = category::behaviour(&category.name).stacking;
     if policy == category::Stacking::Never {
         details.stacking.clear();
@@ -164,7 +170,10 @@ async fn ready(
     let stacking_inferred = build.conventional
         && verified
         && policy == category::Stacking::Inferred;
-    if !stacking_inferred && policy != category::Stacking::Never {
+    if !build.bedrock
+        && !stacking_inferred
+        && policy != category::Stacking::Never
+    {
         let buses = stack::Buses::of(
             category::behaviour(&category.name).copies,
             details.specs.orientation,

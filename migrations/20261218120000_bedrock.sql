@@ -1,0 +1,1 @@
+ALTER TABLE build ADD COLUMN bedrock INTEGER NOT NULL DEFAULT 0 CHECK (bedrock IN (0, 1));

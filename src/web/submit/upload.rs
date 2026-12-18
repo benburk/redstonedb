@@ -180,10 +180,10 @@ async fn received(
     state: &AppState,
     user: &User,
     multipart: &mut Multipart,
-) -> Result<Sent, String> {
+) -> Result<(Sent, bool), String> {
     let mut posted = posted(multipart).await?;
     posted.fetch_own(&state.db, user).await?;
-    posted.chosen().await
+    Ok((posted.chosen().await?, posted.get("bedrock") == "yes"))
 }
 
 pub async fn form(
@@ -212,12 +212,37 @@ pub async fn preview(
     Uploader(user): Uploader,
     mut multipart: Multipart,
 ) -> Result<Response, AppError> {
-    let Sent { file } = match received(&state, &user, &mut multipart).await {
-        Ok(sent) => sent,
-        Err(message) => return upload_page(&state, &user, &message).await,
-    };
+    let (Sent { file }, bedrock) =
+        match received(&state, &user, &mut multipart).await {
+            Ok(sent) => sent,
+            Err(message) => return upload_page(&state, &user, &message).await,
+        };
+    if bedrock {
+        let form = Form {
+            visibility: Visibility::Public.name().to_owned(),
+            ..Form::default()
+        };
+        return bedrock_preview(&state, &user, &file, &form).await;
+    }
     let id = analysis::start(&state, &user, file.to_vec(), None);
     Ok(Redirect::to(&format!("/upload/{id}")).into_response())
+}
+
+async fn bedrock_preview(
+    state: &AppState,
+    user: &User,
+    file: &[u8],
+    form: &Form,
+) -> Result<Response, AppError> {
+    match Upload::bedrock(file) {
+        Ok(upload) => {
+            show_preview(state, user, &upload, form, Said::default()).await
+        }
+        Err(err) => {
+            upload_page(state, user, &format!("File can't be read: {err:#}"))
+                .await
+        }
+    }
 }
 
 /// Analysis `id`'s page: how far it has got while it runs, then what the
@@ -336,7 +361,8 @@ pub async fn publish(
         .await;
     };
     // A swap changes the file and shows it again, keeping the details.
-    let swapping = posted.get("swap") == "hopper";
+    let bedrock = posted.get("bedrock") == "yes";
+    let swapping = !bedrock && posted.get("swap") == "hopper";
     let data = if swapping {
         match standardize::barrels(&data, &["hopper"]) {
             Ok(swapped) => swapped,
@@ -348,7 +374,11 @@ pub async fn publish(
     } else {
         data
     };
-    let upload = match Upload::read(&data) {
+    let upload = match if bedrock {
+        Upload::bedrock(&data)
+    } else {
+        Upload::read(&data)
+    } {
         Ok(upload) => upload,
         Err(err) => {
             let message = format!("File can't be read: {err:#}");
@@ -373,7 +403,9 @@ pub async fn publish(
     let refused = match published {
         Ok(id) => {
             tracing::info!(id, by = user.username, ip, "upload");
-            jobs::complete_soon(&state.db, &id);
+            if !bedrock {
+                jobs::complete_soon(&state.db, &id);
+            }
             similar::refresh_soon(&state.db);
             return Ok(Redirect::to(&href::build(&id)).into_response());
         }
@@ -403,6 +435,9 @@ async fn chosen_instead(
         Err(message) => Err(message),
     };
     match chosen {
+        Ok(chosen) if current.original.bedrock => {
+            bedrock_preview(state, user, &chosen.file, &form).await
+        }
         Ok(chosen) => {
             let sent = Some(posted.pairs.clone());
             let id = analysis::start(state, user, chosen.file.to_vec(), sent);
@@ -602,7 +637,7 @@ async fn publish_checked(
     // The file as its author sent it, or as near as the form carries,
     // kept as an archive.
     if let Ok(id) = &stored {
-        let sent = if raw.is_empty() {
+        let sent = if prepared.bedrock || raw.is_empty() {
             &upload.original.data
         } else {
             raw
@@ -650,11 +685,13 @@ async fn show_preview(
     }
     // Its roles, if recognized, are found already; this says so.
     let checked;
-    let recognition = if let Some(recognition) = said.recognition {
-        recognition
+    let recognition = if prepared.bedrock {
+        None
+    } else if said.recognition.is_some() {
+        said.recognition
     } else {
         checked = recognition(&prepared.data).await?;
-        &checked
+        Some(&checked)
     };
     let size = &prepared.size;
     let similar = closest(
@@ -664,8 +701,12 @@ async fn show_preview(
     )
     .await?;
     let raw = STANDARD.decode(said.original).unwrap_or_default();
-    let kept = as_kept(recognition, &raw).await;
+    let kept = match recognition {
+        Some(r) => as_kept(r, &raw).await,
+        None => None,
+    };
     let file = File::Upload {
+        bedrock: prepared.bedrock,
         shown: kept.as_ref().map(|kept| kept.shown.as_str()),
         uploaded: kept.as_ref().and_then(|kept| kept.uploaded.as_deref()),
         viewer_size: kept
@@ -677,9 +718,13 @@ async fn show_preview(
         duplicate: duplicate.as_deref(),
         similar: similar.as_ref().map(|(s, permille)| (s, *permille)),
         unconventional: !upload.read_as().conventional,
-        hoppers: standardize::swappable(&prepared.blocks).hoppers,
-        recognized: recognition.found.as_deref(),
-        problems: &recognition.problems,
+        hoppers: if prepared.bedrock {
+            0
+        } else {
+            standardize::swappable(&prepared.blocks).hoppers
+        },
+        recognized: recognition.and_then(|r| r.found.as_deref()),
+        problems: recognition.map_or(&[], |r| r.problems.as_slice()),
     };
     let shown = form::Shown {
         file,

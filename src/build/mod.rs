@@ -106,8 +106,9 @@ impl Build {
     /// at most its shape's guess, so it shows and downloads only in its
     /// author's colours.
     pub fn coloured(&self) -> bool {
-        self.category == crate::category::OTHER
-            || matches!(self.status, Status::Passing | Status::Failing)
+        !self.file.bedrock
+            && (self.category == crate::category::OTHER
+                || matches!(self.status, Status::Passing | Status::Failing))
     }
 
     /// Whether it ranks on its category's boards: working, kept to the

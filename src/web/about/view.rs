@@ -143,7 +143,7 @@ pub fn recognized(viewer: Option<&User>) -> Markup {
                      A sign naming one, like carry out, goes under the air it gives out into, on the block \
                      holding it up. An outer layer of nothing but outputs, the blocks holding them up, and \
                      their signs doesn't add to a build's size, nor one of nothing but its levers and the \
-                     blocks they're on. Latency leaves out an output repeater's own delay, as your own repeater there would take it, unless the block under it is part of the circuit, like one a torch hangs on: then nothing else could stand there, so it counts.",
+                     blocks they're on. An input lever can share a block with an output repeater. If any support block on an output bus is used by the circuit, including by a lever or torch, the bus’s output repeaters count toward latency. Otherwise their delay is left out.",
                     &["output", "output-powering"],
                 ))
                 (rule(
@@ -152,13 +152,13 @@ pub fn recognized(viewer: Option<&User>) -> Markup {
                     "need a lever on the side of a solid block, a lamp too. Dust on top of the block or underneath it is fine. \
                      There has to be room for a repeater where the lever is, so a bus could drive it instead. \
                      An input taking a strength from 0 to 15, a hex digit, is a comparator with air behind it, \
-                     giving out into the build: RedstoneDB drives it with a barrel there.",
+                     giving out into the build. For a binary bus, put 1ss (or the required strength) on a sign below the empty input side, on the comparator’s support block. The whole bus then uses 0 for off and that strength for on.",
                     &["input", "repeater", "data-dust-on-top", "input-dust-below", "strength-input"],
                 ))
                 (rule(
                     "control-lines",
                     "Control lines",
-                    "like a carry in or a write enable, can have a block behind the lever, since only a lever or button will ever drive them.",
+                    "like a carry in or a write enable, can have a block behind the lever, since only a lever or button will ever drive them. For an ALU, list the operations that use each control on a sign attached to its input block. Use all four lines if needed. Separate operations with spaces, commas or line breaks, keeping each operation name on one line.",
                     &[],
                 ))
                 (rule(
@@ -195,7 +195,7 @@ pub fn recognized(viewer: Option<&User>) -> Markup {
                         li { "Gates take A and B and give one output as wide. Each gate is its own category: an XOR gate with a torch on its output is an XNOR gate." }
                         li { "Multipliers take A and B, and at most one calculate button. No reset. A third input can be an addend, for A × B + C. We check both unsigned and two’s complement arithmetic. A multiplier earns the Signed flag only when the output distinguishes the two." }
                         li { "Registers and RAM take A, the data in, and a write lever and a read lever for each cell or word, every control a lever: a write is the lever turned on and off. Each read puts its cell on the shared output while it is on, and nothing otherwise. A register's cell can be read while another is written, as a CPU reads one register as it writes another; a RAM's words are read or written one at a time, so it ranks apart. The site tells writes from reads by what they do, or by signs naming them." }
-                        li { "Counters take A, a clock lever, and a write enable lever. Each 2-tick pulse of the clock counts up or down, and a pulse with write enable on loads A. Its value changes only on a clock pulse: write enable switched alone loads nothing. The clock may be inverted, counting while its lever is off. How fast it can be clocked is its throughput." }
+                        li { "Counters take A, a clock lever, and a write enable lever. Each 2-tick pulse of the clock counts up or down, and a pulse with write enable on loads A. Write enable alone may either load A or leave the value unchanged. It must behave consistently. Latency is the slower of counting and loading. For a synced counter, all changing bits settle together without glitches at a fixed delay for each operation. The two delays can differ. The clock may be inverted, counting while its lever is off. Throughput is the shortest tested interval between clock pulses that works for consecutive counts, consecutive loads and a mix of both. Every result must be readable at the same delay from its pulse, even when the next operation has already started." }
                         li { "Subtractors are adders that take B away: A − B, less a borrow in. They rank apart from adders." }
                         li { "T flip-flops take one input, a button or a lever, and give one output, which each press toggles." }
                         li { "Hex adders take A and B a hex digit each, a comparator with air behind it, in place of levers, and hex-to-binary converters take A so, giving its bits. Hex input spreads take one digit and give it again on each output, and hex maxes take several digits and give the largest. Every other category takes levers." }

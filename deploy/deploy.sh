@@ -70,9 +70,20 @@ ssh "$host" "set -e
     journalctl -u redstonedb -n 30 --no-pager -o cat >&2
     exit 1"
 
-# A simulator fix can request one existing build be measured again after
-# the health check. Only accept a full build ID from the deployed commit.
-refresh=$(git log -1 --format='%(trailers:key=Refresh-Build,valueonly)')
-if [[ $refresh =~ ^[0-9a-f]{32}$ ]]; then
-    ssh "$host" "/usr/local/bin/rsdb refresh $refresh"
-fi
+# Recalculate only the builds requested by the deployed commit. Reprobe
+# additionally replaces the stored input and output assignments. Only
+# validated full IDs and fixed flags may enter the remote command.
+mapfile -t trailers < <(git log -1 --format='%(trailers:only)')
+failed=0
+for trailer in "${trailers[@]}"; do
+    if [[ $trailer =~ ^(Refresh-Build|Reprobe-Build):[[:space:]]+([0-9a-f]{32})$ ]]; then
+        id=${BASH_REMATCH[2]}
+        flag=
+        if [[ ${BASH_REMATCH[1]} == Reprobe-Build ]]; then
+            flag='--probe '
+        fi
+        echo "Refreshing ${flag}$id"
+        ssh -n "$host" "/usr/local/bin/rsdb refresh ${flag}$id" || failed=1
+    fi
+done
+exit "$failed"

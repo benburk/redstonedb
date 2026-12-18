@@ -42,6 +42,7 @@ use crate::{
 pub enum File<'a> {
     /// A new upload's, carried in the form until it is published.
     Upload {
+        bedrock: bool,
         /// The prepared file, base64.
         data: &'a str,
         /// The file as the site will keep it, recognized, its signs,
@@ -132,6 +133,13 @@ pub struct DetailsPage<'a> {
 }
 
 impl File<'_> {
+    pub fn bedrock(&self) -> bool {
+        match self {
+            File::Upload { bedrock, .. } => *bedrock,
+            File::Stored { s, .. } | File::Version { s, .. } => s.file.bedrock,
+        }
+    }
+
     /// Where the 3D viewer fetches the file from: a stored build's
     /// download, and for a file not yet stored a data address, as the
     /// viewer should be given it.
@@ -221,11 +229,13 @@ pub fn details_page(user: &User, page: &DetailsPage) -> Markup {
                 (details_form(user, page))
             };
             (beside(&view, &side, true))
-            div class="mt-12 max-w-calm" { (interface_section(page.analysis, None, None, &[], &Inversions { category: "", flags: &[], found: &[] })) }
-            // Its checks, as a build's page shows them, redrawn as the
-            // category and width change: asked for once the page loads.
-            @let simulate = simulate_url(page);
-            (simulation_results(&simulate, &html! {}))
+            @if !page.file.bedrock() {
+                div class="mt-12 max-w-calm" { (interface_section(page.analysis, None, None, &[], &Inversions { category: "", flags: &[], found: &[] })) }
+                // Its checks, as a build's page shows them, redrawn as the
+                // category and width change: asked for once the page loads.
+                @let simulate = simulate_url(page);
+                (simulation_results(&simulate, &html! {}))
+            }
             script defer src=(FORM_JS.url()) {}
         },
     )
@@ -389,7 +399,9 @@ fn checks(page: &DetailsPage) -> Markup {
                 li { (problem_message(&said, rule, &places)) }
             }
         }
-        (swap_checks(page))
+        @if page.file.bedrock() {
+            li { "Bedrock Edition · Original blocks preserved. Automatic verification is unavailable." }
+        } @else { (swap_checks(page)) }
     };
     html! {
         @if !lines.0.is_empty() {
@@ -509,16 +521,18 @@ fn details_form(user: &User, page: &DetailsPage) -> Markup {
     };
     // An unverified build's specs are typed; form.js shows their fields,
     // and marks an upload so once its checks say it goes up unverified.
-    let unverified = matches!(
-        &page.file,
-        File::Stored { s, .. } | File::Version { s, .. } if s.unverified.is_some()
-    );
+    let unverified = page.file.bedrock()
+        || matches!(
+            &page.file,
+            File::Stored { s, .. } | File::Version { s, .. } if s.unverified.is_some()
+        );
     html! {
         form id="details-form" action=(action) method="post" enctype="multipart/form-data"
-            data-step data-step-page data-simulate=(simulate)
+            data-step data-step-page data-simulate=[(!page.file.bedrock()).then_some(simulate)]
             data-unverified[unverified]
             data-verdict=(verdict(page)) class="flex flex-col gap-4" {
             h2 class=(SECTION_TITLE) { "Details" }
+            @if page.file.bedrock() { input type="hidden" name="bedrock" value="yes"; }
             @match &page.file {
                 // Carried as its author made it, so tested standardized.
                 File::Upload { data, original, .. } => {
@@ -540,7 +554,7 @@ fn details_form(user: &User, page: &DetailsPage) -> Markup {
                 }
                 File::Stored { .. } => {}
             }
-            (fields(page.form, page.choices, &page.derived, editing))
+            (fields(page.form, page.choices, &page.derived, editing, page.file.bedrock()))
             // Only a mod or admin may name a tag not yet on the list.
             (tag_picker(&page.choices.tags, &page.form.tags, page.fixed, user.can_create_tags()))
             div class="flex flex-wrap items-center gap-x-4 gap-y-2" {
