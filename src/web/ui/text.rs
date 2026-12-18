@@ -56,7 +56,7 @@ pub(crate) fn ticks(n: i64) -> String {
 }
 
 /// A date such as `2022-07-01`, or a time starting with one, as `July 1,
-/// 2022`; anything else as it is.
+/// 2022`; a year and month as `July 2022`, a lone year as it is.
 pub(crate) fn long_date(date: &str) -> String {
     const MONTHS: [&str; 12] = [
         "January",
@@ -73,7 +73,7 @@ pub(crate) fn long_date(date: &str) -> String {
         "December",
     ];
     let mut parts = day(date).split('-');
-    let (Some(year), Some(month), Some(day), None) =
+    let (Some(year), Some(month), day, None) =
         (parts.next(), parts.next(), parts.next(), parts.next())
     else {
         return date.to_owned();
@@ -82,8 +82,9 @@ pub(crate) fn long_date(date: &str) -> String {
         .parse::<usize>()
         .ok()
         .and_then(|m| MONTHS.get(m.checked_sub(1)?));
-    match (month, day.parse::<u32>()) {
-        (Some(month), Ok(day)) => format!("{month} {day}, {year}"),
+    match (month, day.map(str::parse::<u32>)) {
+        (Some(month), None) => format!("{month} {year}"),
+        (Some(month), Some(Ok(day))) => format!("{month} {day}, {year}"),
         _ => date.to_owned(),
     }
 }
@@ -92,4 +93,12 @@ pub(crate) fn long_date(date: &str) -> String {
 /// looks from the south, such as `11×19×18`.
 pub(crate) fn dimensions((x, y, z): (i64, i64, i64)) -> String {
     format!("{y}×{x}×{z}")
+}
+
+#[test]
+fn build_dates_show_only_the_known_parts() {
+    assert_eq!(long_date("2018"), "2018");
+    assert_eq!(long_date("2018-06"), "June 2018");
+    assert_eq!(long_date("2018-06-04"), "June 4, 2018");
+    assert_eq!(long_date("2018-06-04T14:00:00Z"), "June 4, 2018");
 }

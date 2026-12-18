@@ -53,9 +53,32 @@ const OVERLAY = `
   <div style="font-size: 14px; color: rgba(255,255,255,0.7);">
     <div>WASD to move</div>
     <div>Space up, Shift down</div>
-    <div>Q to sprint</div>
+    <div>Q to sprint, E to slow down</div>
     <div>Esc to stop</div>
   </div>`;
+
+// Hold E for fine movement. Restore the camera's own speed even if Escape
+// releases the pointer or the window loses focus before the key comes up.
+function slowFlight(cameras) {
+  let normal;
+  function restore() {
+    if (!normal) return;
+    cameras.setFlyControlsSettings(normal);
+    normal = null;
+  }
+  window.addEventListener("keydown", (event) => {
+    if (event.code !== "KeyE" || event.repeat || normal ||
+        event.ctrlKey || event.metaKey || event.altKey || !cameras.isFlyControlsLocked()) return;
+    const { moveSpeed, sprintMultiplier } = cameras.getFlyControlsSettings();
+    normal = { moveSpeed, sprintMultiplier };
+    cameras.setFlyControlsSettings({ moveSpeed: moveSpeed / 3, sprintMultiplier: 1 });
+  });
+  window.addEventListener("keyup", (event) => {
+    if (event.code === "KeyE") restore();
+  });
+  window.addEventListener("blur", restore);
+  cameras.on("flyControlsUnlocked", restore);
+}
 
 // The camera's buttons, each switching to its own mode. The renderer draws
 // once a second while it thinks nothing moves, and only a click, scroll, or
@@ -63,6 +86,7 @@ const OVERLAY = `
 // while the pointer is locked to fly, it draws every frame.
 function camera(renderer) {
   const cameras = renderer.cameraManager;
+  slowFlight(cameras);
   cameras.on("flyControlsLocked", () => renderer.setContinuous("fly", true));
   cameras.on("flyControlsUnlocked", () => renderer.setContinuous("fly", false));
   const buttons = document.querySelectorAll("[data-camera]");

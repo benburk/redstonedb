@@ -35,6 +35,7 @@ const STATES: &[(&str, &str)] = &[
     ("open", "Open"),
     ("resolved", "Resolved"),
     ("dismissed", "Dismissed"),
+    ("all", "All"),
 ];
 const PAGE: i64 = 50;
 
@@ -106,6 +107,7 @@ struct Report {
     reporter: Option<String>,
     reason: String,
     details: String,
+    status: String,
     evidence: Option<String>,
     created_at: String,
     reviewer: Option<String>,
@@ -176,16 +178,18 @@ async fn show(
     fixi: bool,
 ) -> Result<Response, AppError> {
     let reports = sqlx::query_as::<_, Report>(
-        "SELECT r.id,r.build_id,u.username reporter,r.reason,r.details,r.evidence,r.created_at,
+        "SELECT r.id,r.build_id,u.username reporter,r.reason,r.details,r.status,r.evidence,r.created_at,
         reviewer.username reviewer,r.reviewed_at,count(*) OVER () total
         FROM build_report r JOIN build b ON b.id=r.build_id
         LEFT JOIN user u ON u.id=r.reporter
         LEFT JOIN user reviewer ON reviewer.id=r.reviewed_by
         WHERE (?1 OR (b.visibility='public' AND b.deleted_at IS NULL))
-        AND r.status=?2 AND (?3='' OR r.reason=?3)
+        AND (?2='all' OR r.status=?2) AND (?3='' OR r.reason=?3)
         AND (?4='' OR u.username=?4 COLLATE NOCASE)
         AND r.created_at>=?5 AND (?6='' OR substr(r.created_at,1,10)<=?6)
-        ORDER BY max(r.id) OVER (PARTITION BY r.build_id) DESC,r.id DESC
+        ORDER BY CASE WHEN ?2='all' THEN r.created_at END DESC,
+            CASE WHEN ?2!='all' THEN max(r.id) OVER (PARTITION BY r.build_id) END DESC,
+            r.id DESC
         LIMIT ?7 OFFSET ?8")
         .bind(staff.is_admin())
         .bind(filters.status())
@@ -200,6 +204,7 @@ async fn show(
         return Ok(Redirect::to(&filters.link("/reports", 0)).into_response());
     }
     let mut ids: Vec<_> = reports.iter().map(|r| r.build_id.as_str()).collect();
+    ids.sort_unstable();
     ids.dedup();
     let builds = builds::get_many_with_deleted(&state.db, &ids).await?;
     let panel = panel(staff, filters, &reports, &builds);
@@ -282,7 +287,13 @@ fn group_view(build: &Build, reports: &[Report], f: &Filters) -> Markup {
             @for r in reports {
                 @let reason=REASONS.iter().find(|(key,_)| *key==r.reason).map_or("Other",|(_,label)|*label);
                 div class="mt-3 border-t border-line pt-3" {
-                    p { strong { (reason) } " · "
+                    p {
+                        @if f.status() == "all" {
+                            @if let Some((_, label)) = STATES.iter().find(|(key, _)| *key == r.status) {
+                                strong { (label) } " · "
+                            }
+                        }
+                        strong { (reason) } " · "
                         @if let Some(user)=&r.reporter { a href=(href::user(user)) { (user) } } @else { "Former user" }
                         " · " (text::long_date(text::day(&r.created_at))) " " (r.created_at.get(11..16).unwrap_or_default()) " UTC"
                     }
