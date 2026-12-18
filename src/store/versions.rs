@@ -212,10 +212,14 @@ pub async fn set_uploaded(
         return Ok(());
     };
     let file = crate::schem::lines::without(file)?;
-    let laid = tokio::task::spawn_blocking(move || {
-        crate::recognize::colouring::laid_like(&file, &stored)
-    })
-    .await??;
+    let laid = if file == stored {
+        file
+    } else {
+        tokio::task::spawn_blocking(move || {
+            crate::recognize::colouring::laid_like(&file, &stored)
+        })
+        .await??
+    };
     sqlx::query!(
         "UPDATE build_version SET uploaded = ?
          WHERE build_id = ? AND version = ?",
@@ -508,20 +512,20 @@ pub(crate) async fn replace_in(
         }
     };
     let (size, facts) = (&file.size, &file.facts);
-    let (x, y, z) = (size.x, size.y, size.z);
+    let (release, because) = (facts.release(), facts.because());
     sqlx::query!(
         "UPDATE build SET size_x = ?, size_y = ?, size_z = ?,
             conventional = ?, torches = ?, works_from = ?, works_from_by = ?,
             edited_at = iif(?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'),
                 edited_at)
          WHERE id = ?",
-        x,
-        y,
-        z,
+        size.x,
+        size.y,
+        size.z,
         file.conventional,
         facts.torches,
-        facts.works_from.release,
-        facts.works_from.because,
+        release,
+        because,
         edited,
         id
     )

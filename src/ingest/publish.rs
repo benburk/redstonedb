@@ -73,6 +73,9 @@ pub async fn kept(
     category: &str,
     upload: &Upload,
 ) -> anyhow::Result<Result<Kept, String>> {
+    if upload.original.bedrock {
+        return Ok(Ok(Kept::Original));
+    }
     let Some(listed) = Category::find(categories, category) else {
         return Ok(Ok(Kept::Original));
     };
@@ -86,6 +89,7 @@ pub async fn kept(
             details::unrecognized(
                 listed,
                 details::Candidate {
+                    bedrock: false,
                     data: &upload.original.data,
                     conventional: false,
                     passes: false,

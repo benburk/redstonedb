@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT build.id, build.category, build.name, width, orientation\n            as \"orientation: Orientation\", encoding as \"encoding: Encoding\", latency,\n            synchronized as \"synchronized: bool\", throughput, at_least, pulse, inputs, outputs,\n            torches, works_from, works_from_by, size_x, size_y, size_z,\n            built_on, imported_by, file.sha256 as \"sha256!\", added_at,\n            edited_at, downloads, keeps_paste as \"keeps_paste: bool\",\n            visibility as \"visibility: Visibility\", unverified,\n            unverified_wrong as \"unverified_wrong: bool\",\n            build.logic as \"own_logic: Logic\",\n            conventional as \"conventional: bool\", description,\n            design, user.username as \"uploader?: String\",\n            coalesce(user.minecraft_name, user.username) as \"uploader_name?: String\",\n            EXISTS (SELECT 1 FROM simulation WHERE simulation.failed\n                AND simulation.build_id = build.id\n                AND simulation.sha256 = file.sha256) as \"fails_simulation!: bool\",\n            (SELECT json_extract(simulation.report, '$.outcome') FROM simulation\n                WHERE simulation.build_id = build.id\n                AND simulation.sha256 = file.sha256) as \"outcome?: String\",\n            (SELECT count(*) FROM favorite WHERE favorite.build_id = build.id)\n                as \"favorites!: i64\",\n            build.deleted_at IS NOT NULL as \"deleted!: bool\"\n         FROM build\n         JOIN current_file AS file ON file.build_id = build.id\n         LEFT JOIN user ON user.id = build.uploaded_by\n         WHERE (?1 IS NULL OR build.id IN (SELECT value FROM json_each(?1)))\n            AND (?2 OR build.deleted_at IS NULL)\n         ORDER BY build.category, width, added_at",
+  "query": "SELECT build.id, build.category, build.name, width, orientation\n            as \"orientation: Orientation\", encoding as \"encoding: Encoding\", latency,\n            synchronized as \"synchronized: bool\", throughput, at_least, pulse, inputs, outputs,\n            torches, works_from, works_from_by, size_x, size_y, size_z,\n            built_on, imported_by, file.sha256 as \"sha256!\", added_at,\n            edited_at, downloads, keeps_paste as \"keeps_paste: bool\",\n            visibility as \"visibility: Visibility\", unverified,\n            unverified_wrong as \"unverified_wrong: bool\",\n            build.logic as \"own_logic: Logic\",\n            conventional as \"conventional: bool\", bedrock as \"bedrock: bool\", description,\n            design, user.username as \"uploader?: String\",\n            coalesce(user.minecraft_name, user.username) as \"uploader_name?: String\",\n            EXISTS (SELECT 1 FROM simulation WHERE simulation.failed\n                AND simulation.build_id = build.id\n                AND simulation.sha256 = file.sha256) as \"fails_simulation!: bool\",\n            (SELECT json_extract(simulation.report, '$.outcome') FROM simulation\n                WHERE simulation.build_id = build.id\n                AND simulation.sha256 = file.sha256) as \"outcome?: String\",\n            (SELECT count(*) FROM favorite WHERE favorite.build_id = build.id)\n                as \"favorites!: i64\",\n            build.deleted_at IS NOT NULL as \"deleted!: bool\"\n         FROM build\n         JOIN current_file AS file ON file.build_id = build.id\n         LEFT JOIN user ON user.id = build.uploaded_by\n         WHERE (?1 IS NULL OR build.id IN (SELECT value FROM json_each(?1)))\n            AND (?2 OR build.deleted_at IS NULL)\n         ORDER BY build.category, width, added_at",
   "describe": {
     "columns": [
       {
@@ -159,43 +159,48 @@
         "type_info": "Integer"
       },
       {
-        "name": "description",
+        "name": "bedrock: bool",
         "ordinal": 31,
-        "type_info": "Text"
+        "type_info": "Integer"
       },
       {
-        "name": "design",
+        "name": "description",
         "ordinal": 32,
         "type_info": "Text"
       },
       {
-        "name": "uploader?: String",
+        "name": "design",
         "ordinal": 33,
         "type_info": "Text"
       },
       {
-        "name": "uploader_name?: String",
+        "name": "uploader?: String",
         "ordinal": 34,
         "type_info": "Text"
       },
       {
-        "name": "fails_simulation!: bool",
+        "name": "uploader_name?: String",
         "ordinal": 35,
+        "type_info": "Text"
+      },
+      {
+        "name": "fails_simulation!: bool",
+        "ordinal": 36,
         "type_info": "Integer"
       },
       {
         "name": "outcome?: String",
-        "ordinal": 36,
-        "type_info": "Null"
+        "ordinal": 37,
+        "type_info": "Text"
       },
       {
         "name": "favorites!: i64",
-        "ordinal": 37,
+        "ordinal": 38,
         "type_info": "Integer"
       },
       {
         "name": "deleted!: bool",
-        "ordinal": 38,
+        "ordinal": 39,
         "type_info": "Integer"
       }
     ],
@@ -234,6 +239,7 @@
       false,
       true,
       false,
+      false,
       true,
       true,
       true,
@@ -244,5 +250,5 @@
       false
     ]
   },
-  "hash": "57f4296ec0e351c332079c95703c458e14141a5a41a879576ef2f9f5072f6760"
+  "hash": "b24835e1d6bdabef0c191c08c4af3a4d903195a262cb46b51b615ecd64a5fd76"
 }

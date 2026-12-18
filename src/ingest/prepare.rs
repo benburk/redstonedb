@@ -13,11 +13,14 @@ use anyhow::{Context, Result};
 /// beyond what it does to every file.
 #[derive(Clone, Copy, Debug)]
 pub enum Purpose {
+    Bedrock,
     /// A recognized build's file as the site first keeps it: standardized,
     /// held to the conventions, and turned and mirrored to lie the standard
     /// way, as `orient::orient` does. With `keep_paste` it keeps where its
     /// uploader's `//paste` put it.
-    Standard { keep_paste: bool },
+    Standard {
+        keep_paste: bool,
+    },
     /// A file kept the way it lies, as a stored build's file read again, a
     /// new version, which is compared block by block with the one before, or
     /// a file read to evaluate it: standardized only if asked, held to the
@@ -51,6 +54,9 @@ impl Purpose {
     /// pasting from where it does, standardized only if `standardize`, its
     /// memory empty if its category is a standard one.
     pub fn of(s: &Build, standardize: bool) -> Purpose {
+        if s.file.bedrock {
+            return Purpose::Bedrock;
+        }
         Purpose::InPlace {
             standardize,
             conventional: s.file.conventional,
@@ -60,8 +66,8 @@ impl Purpose {
     }
 }
 
-/// The one way a file becomes the file the site keeps, whether uploaded,
-/// added, or read again: swaps cauldrons and cakes for barrels giving the
+/// Bedrock uploads retain their original layout and block states.
+/// Java preparation swaps cauldrons and cakes for barrels giving the
 /// same signal strength; standardizes it if `purpose` says to, and in any
 /// case takes out corner markers and fits its box tightly; turns it to lie
 /// the standard way for `Purpose::Standard`; and sets it to paste from one
@@ -71,6 +77,24 @@ impl Purpose {
 /// their colours throughout.
 pub fn prepare_for(data: &[u8], purpose: Purpose) -> Result<Prepared> {
     let (standardize, conventional, keep_paste, orient, empty) = match purpose {
+        Purpose::Bedrock => {
+            // Preserve even air margins, paste offset, dust and powered state.
+            // Site-internal roles are never accepted from an upload.
+            let data = schem::lines::without(data)?;
+            let blocks = Blocks::read(&data)?;
+            return Ok(Prepared {
+                size: blocks.full_size(),
+                facts: FileFacts::bedrock(&blocks),
+                sha256: schem::sha256(&data),
+                data,
+                blocks,
+                bedrock: true,
+                conventional: false,
+                keeps_paste: true,
+                swapped: Vec::new(),
+                turn: Turn::default(),
+            });
+        }
         Purpose::Standard { keep_paste } => {
             (true, true, keep_paste, true, true)
         }
@@ -120,6 +144,7 @@ pub fn prepare_for(data: &[u8], purpose: Purpose) -> Result<Prepared> {
         blocks,
         conventional,
         keeps_paste: keep_paste,
+        bedrock: false,
         size,
         sha256,
         swapped,
@@ -157,6 +182,13 @@ pub struct Upload {
 }
 
 impl Upload {
+    pub fn bedrock(file: &[u8]) -> Result<Self> {
+        Ok(Self {
+            original: prepare_for(file, Purpose::Bedrock)?,
+            standard: Err("Bedrock Edition".to_owned()),
+        })
+    }
+
     pub fn read(file: &[u8]) -> anyhow::Result<Self> {
         let original = as_built(file)?;
         let standard = prepare_for(

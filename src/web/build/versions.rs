@@ -51,7 +51,11 @@ pub async fn download(
     let data = versions::data(&state.db, &id, number)
         .await?
         .ok_or(AppError::NotFound)?;
-    let data = schem::dust::complete(&data)?;
+    let data = if s.file.bedrock {
+        data
+    } else {
+        schem::dust::complete(&data)?
+    };
     builds::log_download(
         &state.db,
         &id,
@@ -104,7 +108,9 @@ pub async fn restore(
         versions::set_uploaded(db, &id, restored, &uploaded).await?;
     }
     tracing::info!(id, by = user.username, ip, number, "restored a version");
-    jobs::complete_soon(db, &id);
+    if !s.file.bedrock {
+        jobs::complete_soon(db, &id);
+    }
     similar::refresh_soon(db);
     Ok(Redirect::to(&href::build(&id)).into_response())
 }
@@ -164,7 +170,9 @@ pub async fn merge(
                 number,
                 "merged a build"
             );
-            jobs::complete_soon(db, &into.id);
+            if !into.file.bedrock {
+                jobs::complete_soon(db, &into.id);
+            }
             similar::refresh_soon(db);
             Ok(Redirect::to(&href::build(&into.id)).into_response())
         }
@@ -309,7 +317,11 @@ pub async fn diff_file(
         let data = schem::for_viewer(&data).unwrap_or(data);
         return Ok(visibility_headers(&s, web::attachment("diff.schem", data)));
     }
-    let data = schem::dust::complete(&data)?;
+    let data = if s.file.bedrock {
+        data
+    } else {
+        schem::dust::complete(&data)?
+    };
     if let (Some(user), true) = (&viewer, method == Method::GET) {
         builds::log_download(
             db,

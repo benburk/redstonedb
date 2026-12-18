@@ -188,6 +188,7 @@ pub(crate) fn facts(s: &Build, sources: &Sources) -> Markup {
                     })),
                     None => (fact("Blocks", html! { (s.volume()) })),
                 }
+                @if s.file.bedrock { (fact("Edition", html! { "Bedrock" })) }
                 (fact("Size, H×W×D", html! { (size(s)) }))
                 @if let Some(from) = &s.file.works_from {
                     // Why that release, on hover: the newest part it uses.

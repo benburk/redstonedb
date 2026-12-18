@@ -156,7 +156,9 @@ pub fn schematic_page(viewer: Option<&User>, page: &BuildPage) -> Markup {
             ))
             // Its checks as stages, each opening onto what it found; while
             // storing it is still simulating, the cases to come.
-            @if simulating {
+            @if s.file.bedrock {
+                p class="mt-6 text-muted" { "Bedrock Edition · This build is preserved as uploaded and has not been simulated." }
+            } @else if simulating {
                 (cases_pending(&format!("{path}/simulation")))
             } @else {
                 (checks_section(&Known {

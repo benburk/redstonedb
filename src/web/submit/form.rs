@@ -439,7 +439,8 @@ pub async fn page(
             (s.category.clone(), s.file.conventional)
         }
     };
-    let analysis = shown.blocks.map_or_else(Analysis::default, |blocks| {
+    let java_blocks = shown.blocks.filter(|_| !shown.file.bedrock());
+    let analysis = java_blocks.map_or_else(Analysis::default, |blocks| {
         Analysis::of(blocks, &category)
     });
     // Whatever the category is now, in case it becomes one that reads
@@ -450,10 +451,13 @@ pub async fn page(
         .map(|blocks| read::read_from_file(&interface::read(blocks)))
         .unwrap_or_default();
     // The tags the file gives the build, which no one may add or remove.
-    let fixed = match (shown.blocks, &shown.file) {
+    let fixed = match (java_blocks, &shown.file) {
         (Some(blocks), _) => {
             let facts = FileFacts::of(blocks);
-            tag::from_file(facts.torches, facts.works_from.release)
+            tag::from_file(
+                facts.torches,
+                facts.release().expect("Java release"),
+            )
         }
         (None, File::Stored { s, .. } | File::Version { s, .. }) => s
             .tags

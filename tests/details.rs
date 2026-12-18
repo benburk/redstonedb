@@ -73,6 +73,7 @@ async fn check_file(
     conventional: bool,
 ) -> Result<Ready, String> {
     let build = Candidate {
+        bedrock: false,
         data,
         conventional,
         passes: false,
@@ -148,6 +149,7 @@ async fn only_a_mod_or_admin_may_name_a_new_tag_with_the_details() {
     assert!(refused.contains("only a mod or admin"), "{refused}");
     let data = adder();
     let build = Candidate {
+        bedrock: false,
         data: &data,
         conventional: true,
         passes: false,
@@ -263,6 +265,7 @@ async fn a_build_that_passed_is_not_tested_again() {
     let db = common::database().await;
     let data = prepared("cca-8-dust-out", false);
     let tested = |passes| Candidate {
+        bedrock: false,
         data: &data,
         conventional: true,
         passes,

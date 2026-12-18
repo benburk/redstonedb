@@ -201,6 +201,9 @@ pub struct Asked {
 /// category reads it, or for one not verified as its category,
 /// standardized first, as recognizing it would.
 fn read_for_page(s: &Build, data: &[u8], blocks: &Blocks) -> Analysis {
+    if s.file.bedrock {
+        return Analysis::default();
+    }
     if !s.verified()
         && let Ok(standard) = prepare::prepare_for(
             data,
@@ -252,7 +255,8 @@ pub async fn detail(
             unrecognized,
             analysis: read_for_page(&s, &data, &blocks),
             block_counts: crate::schem::block::block_counts(&blocks),
-            strength_inputs: crate::interface::takes_digits(&blocks),
+            strength_inputs: !s.file.bedrock
+                && crate::interface::takes_digits(&blocks),
             kept: Vec::new(),
             stacking: s
                 .stacking
@@ -335,7 +339,8 @@ pub async fn detail(
 async fn why_not_recognized(s: &Build, data: &[u8]) -> Vec<Problem> {
     // Probing doesn't read hex inputs, so a hex adder's faults are its
     // test's.
-    if s.verified()
+    if s.file.bedrock
+        || s.verified()
         || !crate::category::listed(&s.category)
         || s.category == "hex_adder"
     {

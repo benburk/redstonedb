@@ -76,6 +76,9 @@ pub async fn upload(
     body: Bytes,
 ) -> Result<Response, AppError> {
     let (pairs, data) = upload_file(user_opt.as_ref(), &body)?;
+    if form::first(&pairs, "bedrock") == "yes" {
+        return Ok(nothing());
+    }
     let (data, filing) = if form::first(&pairs, "as_built") == "yes" {
         readied(&pairs, &data).await?
     } else {
@@ -112,6 +115,7 @@ async fn readied(
         (standard.data, found)
     } else {
         let build = details::Candidate {
+            bedrock: false,
             data: &upload.original.data,
             conventional: false,
             passes: false,
@@ -158,6 +162,9 @@ pub async fn stored(
     body: Bytes,
 ) -> Result<Response, AppError> {
     let (s, data) = stored_file(&state, user_opt.as_ref(), &id).await?;
+    if s.file.bedrock {
+        return Ok(nothing());
+    }
     let pairs = form::pairs(&body);
     // An unverified build says why it stays so, whatever its cases show.
     let filing = s.unverified.clone().map(Filing::Unverified);

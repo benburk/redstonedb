@@ -134,6 +134,7 @@ pub(crate) fn fields(
     choices: &Choices,
     derived: &FromFile,
     editing: Option<(&User, &Build)>,
+    bedrock: bool,
 ) -> Markup {
     html! {
         (category_fields(f, choices))
@@ -191,7 +192,7 @@ pub(crate) fn fields(
         }
         }
         (logic_field(f, choices))
-        (stacking_fields(f))
+        @if !bedrock { (stacking_fields(f)) }
         (person_field("Authors", "author", "Add an author's in-game name", &f.authors, choices))
         (person_field("Contributors", "contributor", "Add someone who helped", &f.contributors, choices))
         (date_field(&f.built_on))

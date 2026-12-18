@@ -24,4 +24,6 @@ pub struct File {
     /// Whether it keeps where its uploader's `//paste` put it, which a new
     /// version or a reread file keeps too.
     pub keeps_paste: bool,
+    /// Stored as supplied for Bedrock Edition, without Java simulation.
+    pub bedrock: bool,
 }

@@ -101,6 +101,11 @@ pub fn upload(
                 }
                 form action="/upload/preview" method="post" enctype="multipart/form-data"
                     data-submit-on-pick data-analyzing class="flex flex-col gap-5" {
+                    label {
+                        input type="checkbox" name="bedrock" value="yes";
+                        " Bedrock Edition"
+                        span class="block text-sm text-muted" { "Keep the original blocks and layout. Bedrock builds are untested and excluded from records." }
+                    }
                     (file_fields(Offered::Upload, schemati))
                 }
                 // Shown in place of the form as soon as a file is sent.

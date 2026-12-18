@@ -197,6 +197,9 @@ pub(in crate::web) async fn export(
     let data = versions::current_file(db, id)
         .await?
         .ok_or(AppError::NotFound)?;
+    if s.file.bedrock {
+        return shaped(db, s, data, asked, counted).await;
+    }
     // In its author's colours, as stored, for a build the site keeps as
     // built; and so always for a build the site can't read, see [`Build::coloured`], or
     // whose file carries no roles; and for a build under Other

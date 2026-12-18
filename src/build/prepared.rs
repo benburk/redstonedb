@@ -18,6 +18,8 @@ pub struct Prepared {
     pub conventional: bool,
     /// Whether the file keeps where its uploader's `//paste` put it.
     pub keeps_paste: bool,
+    /// Stored as supplied for Bedrock Edition, without Java simulation.
+    pub bedrock: bool,
     pub size: Size,
     /// The hash of the file as it is kept, without its roles.
     pub sha256: String,
@@ -48,14 +50,27 @@ impl Prepared {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileFacts {
     pub torches: i64,
-    pub works_from: WorksFrom,
+    pub works_from: Option<WorksFrom>,
 }
 
 impl FileFacts {
+    pub fn bedrock(blocks: &Blocks) -> Self {
+        Self {
+            torches: torches(blocks),
+            works_from: None,
+        }
+    }
+    pub fn release(&self) -> Option<&'static str> {
+        self.works_from.as_ref().map(|v| v.release)
+    }
+    pub fn because(&self) -> Option<&str> {
+        self.works_from.as_ref()?.because.as_deref()
+    }
+
     pub fn of(blocks: &Blocks) -> Self {
         FileFacts {
             torches: torches(blocks),
-            works_from: works_from::of(blocks),
+            works_from: Some(works_from::of(blocks)),
         }
     }
 }

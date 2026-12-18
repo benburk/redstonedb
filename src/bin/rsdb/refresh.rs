@@ -161,6 +161,9 @@ pub(super) async fn refresh_one(
 /// as its category, and which roles it kept.
 async fn reprobe(db: &SqlitePool, id: &str) -> Result<()> {
     let s = load(db, id).await?;
+    if s.file.bedrock {
+        return Ok(());
+    }
     let data = store::versions::current_file(db, id)
         .await?
         .context("schematic vanished")?;
@@ -202,7 +205,9 @@ async fn compare(
     let mut compared = 0;
     for id in ids {
         let s = load(db, id).await?;
-        if all && !app::category::behaviour(&s.category).evaluated {
+        if s.file.bedrock
+            || all && !app::category::behaviour(&s.category).evaluated
+        {
             continue;
         }
         compared += 1;

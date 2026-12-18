@@ -128,6 +128,7 @@ pub async fn insert(
     let visibility = details.visibility.unwrap_or_default().name();
     let wrong = details.unverified.as_ref().is_some_and(|r| r.wrong);
     let (size, facts) = (&file.size, &file.facts);
+    let (release, because) = (facts.release(), facts.because());
     let (x, y, z) = (size.x, size.y, size.z);
     let mut tx = db.begin().await?;
     let id = sqlx::query_scalar!(
@@ -136,9 +137,9 @@ pub async fn insert(
             imported_by, conventional, design, description, logic,
             throughput, at_least, pulse, inputs, outputs, torches,
             works_from, works_from_by, keeps_paste, uploaded_by, unverified,
-            unverified_wrong, visibility)
+            unverified_wrong, visibility, bedrock)
          VALUES (coalesce(?, lower(hex(randomblob(16)))), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-            ?, ?, ?, ?, ?, ?, ?, ?)
+            ?, ?, ?, ?, ?, ?, ?, ?, ?)
          RETURNING id as "id!""#,
         new.id,
         details.category,
@@ -163,13 +164,14 @@ pub async fn insert(
         details.specs.inputs,
         details.specs.outputs,
         facts.torches,
-        facts.works_from.release,
-        facts.works_from.because,
+        release,
+        because,
         file.keeps_paste,
         new.uploaded_by,
         unverified,
         wrong,
         visibility,
+        file.bedrock,
     )
     .fetch_one(&mut *tx)
     .await?;
