@@ -570,7 +570,61 @@ impl Subject {
             run.cases,
             run.pattern
         );
-        Ok(Ok((inputs, unlabelled(kind, &file)?, found)))
+        let file = unlabelled(kind, &file)?;
+        if named == Kind::Adder
+            && !run.adder_variant().carry_in
+            && let &[a, b] = inputs.as_slice()
+            && run.inputs.len() == 3
+            && run.outputs.len() == 2
+            && let Some((operands, stacked)) =
+                self.stacking_carry(&file, [a, b], order)?
+        {
+            return Ok(Ok((operands, stacked, found)));
+        }
+        Ok(Ok((inputs, file, found)))
+    }
+
+    /// A one-bit full adder gives the same sum and carry for every
+    /// permutation of its three inputs. Keep the matched reading if it
+    /// stacks, otherwise try each operand as the incoming carry. Test in
+    /// the orientation publishing will use, but keep the uploaded positions.
+    fn stacking_carry(
+        &self,
+        file: &[u8],
+        [first, second]: [Pos; 2],
+        order: Order,
+    ) -> anyhow::Result<Option<(Vec<Pos>, Vec<u8>)>> {
+        let Some(mut roles) = lines::of(file)? else {
+            return Ok(None);
+        };
+        let Some((&carry, _)) =
+            roles.0.iter().find(|(_, role)| **role == Role::Control)
+        else {
+            return Ok(None);
+        };
+        let stacks = |data: &[u8]| -> anyhow::Result<bool> {
+            let (laid, _) = orient::orient(data)?;
+            Ok(Test::Adder
+                .stacking(&laid)
+                .is_some_and(|s| !s.directions().is_empty()))
+        };
+        if stacks(file)? {
+            return Ok(None);
+        }
+        for (next, other) in [(first, second), (second, first)] {
+            let ([a], [b]) = order.of([carry], [other]);
+            if !self.report.data_faults(&[a, b]).is_empty() {
+                continue;
+            }
+            roles.mark(Role::Operand(0), [&a]);
+            roles.mark(Role::Operand(1), [&b]);
+            roles.mark(Role::Control, [&next]);
+            let candidate = lines::with(file, Some(&roles))?;
+            if stacks(&candidate)? {
+                return Ok(Some((vec![a, b], candidate)));
+            }
+        }
+        Ok(None)
     }
 }
 
@@ -906,6 +960,34 @@ fn fault_of<'f>(
 mod tests {
     use super::*;
     use crate::recognize::probe::tests::uncoloured;
+
+    // unnecessarymb's c76a75ab75bc3827c8f387f9985024f4 with glass
+    // under the climbing dust's neighbour so the next slice leaves it open.
+    #[test]
+    fn stacking_distinguishes_carry_from_the_two_strength_inputs() {
+        let raw = std::fs::read("tests/fixtures/rca-1-strength-inputs.schem")
+            .unwrap();
+        let data = crate::standard::standardize::standardize(&raw).unwrap();
+        let found = recognize(&data).unwrap();
+        assert!(found.found.is_some());
+        let roles = lines::of(&found.file).unwrap().unwrap();
+        assert_eq!(roles.get([1, 1, 1]), Some(Role::Control));
+        let (laid, _) = orient::orient(&found.file).unwrap();
+        let directions = Test::Adder.stacking(&laid).unwrap().directions();
+        assert!(directions.iter().any(|d| d.up == 2 && d.west == 0));
+    }
+
+    #[test]
+    fn a_blocked_dust_step_still_prevents_stacking() {
+        let raw = std::fs::read("tests/fixtures/rca-1-strength-inputs.schem")
+            .unwrap();
+        let solid = BTreeMap::from([([2, 0, 6], SOLID.to_owned())]);
+        let data = schem::edit(&raw, &solid).unwrap();
+        let found = recognize(&data).unwrap();
+        assert!(found.found.is_some());
+        let (laid, _) = orient::orient(&found.file).unwrap();
+        assert!(Test::Adder.stacking(&laid).unwrap().directions().is_empty());
+    }
 
     /// A multiplier of the low byte whose A's top bit is wired wrong, its
     /// calculate a wooden button: the register's try can't run, as it has a
