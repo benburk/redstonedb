@@ -335,7 +335,7 @@ pub struct OutputTiming {
     /// How many changes its bits changed on different ticks in, each once,
     /// passing through a value it should not show.
     pub staggered: u64,
-    /// The first change from all off in which it glitched.
+    /// A change in which it glitched, preferring one from all off.
     pub glitch: Option<Glitch>,
     /// Each bit, least significant first.
     pub bits: Vec<BitTiming>,
@@ -1485,7 +1485,7 @@ pub(crate) struct OutputStats {
     pub(crate) glitches: u64,
     /// Changes in which its bits each changed once but on different ticks.
     pub(crate) staggered: u64,
-    /// The first glitch from all off, by its case's number.
+    /// The first glitch by case number, with changes from all off first.
     glitch: Option<(u64, Glitch)>,
 }
 
