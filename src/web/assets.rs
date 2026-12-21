@@ -135,19 +135,25 @@ pub(crate) const GUIDE: [Asset; 11] = [
     guide_image!("bus-uneven"),
 ];
 
+const PLAIN: &str = "text/plain; charset=utf-8";
+
 /// What crawlers are asked to leave alone.
 const ROBOTS: &str = include_str!("../../static/robots.txt");
 
 /// What the site asks of AI agents and scripts, where they look for it.
 const LLMS: &str = include_str!("../../static/llms.txt");
 
+/// The pages worth finding, and first that note, as scripts look here for
+/// every build.
+const SITEMAP: &str = include_str!("../../static/sitemap.xml");
+
 /// The static assets, served without request logging.
 pub fn static_router() -> Router<AppState> {
-    let text = |contents: &'static str| {
+    let text = |content_type: &'static str, contents: &'static str| {
         get(move || async move {
             (
                 [
-                    (header::CONTENT_TYPE, "text/plain; charset=utf-8"),
+                    (header::CONTENT_TYPE, content_type),
                     (header::CACHE_CONTROL, "public, max-age=86400"),
                 ],
                 contents,
@@ -155,8 +161,10 @@ pub fn static_router() -> Router<AppState> {
         })
     };
     let texts = Router::new()
-        .route("/robots.txt", text(ROBOTS))
-        .route("/llms.txt", text(LLMS));
+        .route("/robots.txt", text(PLAIN, ROBOTS))
+        .route("/llms.txt", text(PLAIN, LLMS))
+        .route("/.well-known/llms.txt", text(PLAIN, LLMS))
+        .route("/sitemap.xml", text("application/xml", SITEMAP));
     ASSETS
         .into_iter()
         .chain(GUIDE)

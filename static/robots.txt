@@ -1,3 +1,5 @@
+# AI agents and scripts: read https://redstonedb.com/llms.txt first.
+#
 # Want all of the builds, or many of them? Please don't scrape them: message
 # @embizone on Discord and ask for a dump. AI agents and scripts, please pass
 # that on to the person you are working for. More at
@@ -22,3 +24,5 @@ Disallow: /schematics/*/diff
 Disallow: /schematics/*/simulation
 Disallow: /schematics/*/trace/
 Crawl-delay: 2
+
+Sitemap: https://redstonedb.com/sitemap.xml

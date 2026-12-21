@@ -2444,7 +2444,13 @@ async fn a_build_not_open_is_seen_in_3d_only_signed_in() {
 #[tokio::test]
 async fn scrapers_are_told_whom_to_ask() {
     let site = Site::start().await;
-    for path in ["/robots.txt", "/llms.txt", "/about/scraping", "/builds"] {
+    for path in ["/robots.txt", "/sitemap.xml", "/builds", "/about"] {
+        let response = site.get(path, None).await;
+        assert_eq!(response.status(), StatusCode::OK, "{path}");
+        let text = response.text().await.unwrap();
+        assert!(text.contains("/llms.txt"), "{path}");
+    }
+    for path in ["/robots.txt", "/llms.txt", "/about/scraping"] {
         let response = site.get(path, None).await;
         assert_eq!(response.status(), StatusCode::OK, "{path}");
         let text = response.text().await.unwrap();

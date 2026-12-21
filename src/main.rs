@@ -106,6 +106,11 @@ async fn main() {
         .layer(header_layer(header::X_FRAME_OPTIONS, "DENY"))
         .layer(header_layer(header::X_CONTENT_TYPE_OPTIONS, "nosniff"))
         .layer(header_layer(header::REFERRER_POLICY, "same-origin"))
+        // For AI agents and scripts, some of which look at headers first.
+        .layer(header_layer(
+            header::LINK,
+            "</llms.txt>; rel=\"alternate\"; type=\"text/plain\"",
+        ))
         .with_state(state);
 
     let addr = SocketAddr::from(([127, 0, 0, 1], port()));

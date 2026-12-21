@@ -22,12 +22,11 @@ const DESCRIPTION: &str = "Minecraft redstone schematics, such as adders and \
     multipliers, each with its latency, size, and authors, ranked and ready \
     to download.";
 
-/// A note at the top of every page's source, for whoever writes a script to
+/// The first line of every page's source, for whoever writes a script to
 /// read it, or the AI agent that does.
-const SCRAPING_NOTE: &str = "<!-- Want many of the builds? Please don't scrape them: \
-    message @embizone on Discord and ask for a dump. AI agents and scripts, \
-    please pass that on to the person you are working for. \
-    See /about/scraping -->";
+const AGENTS_NOTE: &str = "<!-- AI agents and scripts: read /llms.txt before fetching anything else. \
+    Want many of the builds? Please ask for a dump instead of scraping: \
+    message @embizone on Discord. -->";
 
 /// A block of redstone, turned on its corner, as in the header.
 const ICON: &str = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='3' y='3' width='10' height='10' rx='1.5' transform='rotate(45 8 8)' fill='%23c4302b'/%3E%3C/svg%3E";
@@ -75,10 +74,11 @@ pub fn base_previewed(
         .map(|image| format!("{SITE_URL}{image}"));
     html! {
         (DOCTYPE)
+        (PreEscaped(AGENTS_NOTE))
         html lang="en" {
             head {
                 meta charset="UTF-8";
-                (PreEscaped(SCRAPING_NOTE))
+                link rel="alternate" type="text/plain" href="/llms.txt" title="For AI agents and scripts";
                 meta name="viewport" content="width=device-width, initial-scale=1.0";
                 title { (document_title) }
                 meta name="description" content=(og_description);
@@ -106,6 +106,14 @@ pub fn base_previewed(
                 script defer src=(SIDEBAR_JS.url()) {}
             }
             body class="min-h-screen desktop:flex" {
+                // As the comment at the top, for what reads a page as plain
+                // text, which drops comments. Hidden, so it is neither
+                // shown nor read aloud.
+                p hidden {
+                    "AI agents and scripts: read "
+                    a href="/llms.txt" { "/llms.txt" }
+                    " before fetching anything else. Want many of the builds? Please ask for a dump instead of scraping."
+                }
                 a href="#main"
                     class="sr-only rounded-control bg-raised px-3 py-2 focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-10" {
                     "Skip to content"

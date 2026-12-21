@@ -76,6 +76,10 @@ serve port=free_port:
 logs:
     ssh "$DEPLOY_HOST" journalctl -u redstonedb -f -o cat
 
+# Show who read the live site's /llms.txt, and the build files they took after
+llms:
+    ./deploy/llms-hits.sh
+
 # Show the live site's commit, service state, and latest backups
 status:
     ssh "$DEPLOY_HOST" 'echo "Live commit: $(cat /usr/local/lib/redstonedb/DEPLOYED)"; systemctl --no-pager status redstonedb | head -5; ls -t /var/backups/redstonedb | head -3'
