@@ -136,3 +136,39 @@ fn a_resave_with_its_levers_moved_counts_only_the_levers() {
     let new = edited(&old, lever.pos, &state);
     assert_eq!(compare(&blocks, &Blocks::read(&new).unwrap()).changed, 1);
 }
+
+#[tokio::test]
+async fn changing_only_a_barrels_contents_passes_the_version_check() {
+    let db = common::database().await;
+    let details = app::build::Details {
+        category: "adder".to_owned(),
+        ..Default::default()
+    };
+    let id = common::store(&db, "rca-1-strength-inputs", details, None).await;
+    let build = app::store::builds::get(&db, &id).await.unwrap().unwrap();
+    let old = app::store::versions::current_file(&db, &id)
+        .await
+        .unwrap()
+        .unwrap();
+    let blocks = Blocks::read(&old).unwrap();
+    let pos = *blocks.containers.keys().next().unwrap();
+    let mut nbt = blocks.nbt().unwrap();
+    let mut entities = nbt.take_entities();
+    entities.retain(|e| schem::entity_pos(e) != Some(pos));
+    entities.push(nbt.barrel_entity(pos, &[]));
+    nbt.write_blocks([0; 3], blocks.size, &blocks.grid(), entities)
+        .unwrap();
+    let new = schem::encode(nbt).unwrap();
+    let checked = app::ingest::version::check(&db, &build, &new, false)
+        .await
+        .unwrap();
+    assert!(checked.refusals.is_empty(), "{:?}", checked.refusals);
+    assert_eq!(checked.comparison.changed, 1);
+    assert_eq!(
+        app::compare::diff::diff(&old, &new)
+            .unwrap()
+            .counts
+            .components,
+        1
+    );
+}

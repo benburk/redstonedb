@@ -23,10 +23,7 @@ use crate::{
         href,
         ui::{
             PAGE_TITLE, SECTION_TITLE, Segment, TABLE_CELL, TABLE_HEAD, Tab,
-            category_tabs,
-            layout::base,
-            person, segmented,
-            summary::{self, latency},
+            category_tabs, layout::base, person, segmented, summary::latency,
         },
     },
 };
@@ -398,9 +395,6 @@ fn board_name(category: &Category, board: &Board) -> String {
 /// Its size as `ruler` measures it: its volume, or a cell's blocks, those
 /// of each copy where its copies stack, or a bit where it holds more.
 pub(crate) fn blocks(s: &Build, ruler: Ruler) -> String {
-    if ruler == Ruler::Whole {
-        return summary::volume(s);
-    }
     let size = ruler.size(s);
     if size.bits == 1 {
         let per = if ruler.stacked() { " per copy" } else { "" };

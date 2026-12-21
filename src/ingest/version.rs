@@ -4,19 +4,32 @@
 
 use crate::{
     build::{Build, Prepared},
-    compare::blocks::{Comparison, compare, warnings},
+    compare::blocks::{Comparison, compare, contents, warnings},
     ingest::{
         prepare::{self, Purpose},
         publish,
     },
     interface::inspect,
     schem::{
-        self, Blocks, Pos,
+        self, Blocks,
         turn::{self, Turn},
     },
     store::versions,
 };
 use sqlx::SqlitePool;
+
+/// Compare the placed circuit, including sign text and container items,
+/// ignoring the lever settings and power saved with it.
+fn same_layout(old: &Blocks, new: &Blocks) -> bool {
+    old.size == new.size
+        && old.iter().all(|(pos, state)| {
+            let other = new.get(pos);
+            (state == other
+                || schem::as_placed(state) == schem::as_placed(other))
+                && (state == schem::AIR
+                    || contents(old, pos) == contents(new, pos))
+        })
+}
 
 /// The number of build `s`'s version laid block for block as `blocks`,
 /// how its levers stand and what is powered aside, if one is.
@@ -25,20 +38,12 @@ async fn laid_as(
     s: &Build,
     blocks: &Blocks,
 ) -> anyhow::Result<Option<i64>> {
-    let placed = |blocks: &Blocks| -> (Pos, Vec<(Pos, String)>) {
-        let states = blocks
-            .iter()
-            .map(|(pos, state)| (pos, schem::as_placed(state)))
-            .collect();
-        (blocks.size, states)
-    };
-    let new = placed(blocks);
     for listed in versions::list(db, &s.id).await? {
         let Some(data) = versions::data(db, &s.id, listed.version).await?
         else {
             continue;
         };
-        if placed(&Blocks::read(&data)?) == new {
+        if same_layout(&Blocks::read(&data)?, blocks) {
             return Ok(Some(listed.version));
         }
     }
@@ -128,7 +133,7 @@ async fn checked(
             // comes to rest with its inputs at logical 0 all the same.
             if let Some(number) = laid_as(db, s, &prepared.blocks).await? {
                 refusals.push(format!(
-                    "Same as version {number}, only its levers set differently"
+                    "Same as version {number} after ignoring lever settings and power"
                 ));
             }
         }
@@ -230,4 +235,56 @@ pub async fn merge(
         versions::set_uploaded(db, &into.id, added, &uploaded).await?;
     }
     Ok(Ok(added))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sign_text_and_inventory_fixes_are_new_versions() {
+        let old = Blocks::read(include_bytes!(
+            "../../tests/fixtures/rca-1-strength-inputs.schem"
+        ))
+        .unwrap();
+        let mut sign = old.clone();
+        let line = sign
+            .signs
+            .values_mut()
+            .flatten()
+            .find(|s| *s == "3ss")
+            .unwrap();
+        *line = "2ss".to_owned();
+        assert!(!same_layout(&old, &sign));
+        assert_eq!(compare(&old, &sign).changed, 1);
+
+        let mut barrel = old.clone();
+        let items = barrel.containers.values_mut().next().unwrap();
+        items.clear();
+        assert!(!same_layout(&old, &barrel));
+        assert_eq!(compare(&old, &barrel).changed, 1);
+    }
+
+    #[test]
+    fn resaving_power_and_reordering_items_are_still_duplicates() {
+        let mut old = Blocks::read(include_bytes!(
+            "../../tests/fixtures/rca-1-strength-inputs.schem"
+        ))
+        .unwrap();
+        old.containers
+            .values_mut()
+            .next()
+            .unwrap()
+            .push(("minecraft:stone".to_owned(), 1));
+        let mut new = old.clone();
+        new.containers.values_mut().next().unwrap().reverse();
+        new.comparators.clear();
+        assert!(same_layout(&old, &new));
+        let lever = |powered| {
+            Blocks::from_grid([1;3], &[
+            ([0;3], format!("minecraft:lever[face=floor,facing=east,powered={powered}]"))
+        ].into())
+        };
+        assert!(same_layout(&lever(false), &lever(true)));
+    }
 }

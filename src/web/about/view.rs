@@ -180,7 +180,7 @@ pub fn recognized(viewer: Option<&User>) -> Markup {
                     }
                     h2 id="records" class={ (SECTION_TITLE) " mt-8 mb-2 scroll-mt-4" } { "Records" }
                     ul class="mb-4 flex list-disc flex-col gap-1.5 pl-5" {
-                        li { "A board is a category at one width and state, narrowed by up to three of: its latency, and tags RedstoneDB finds, like synced, torchless, alpha, a design, an orientation, or a pitch class." }
+                        li { "A board is a category at one width and state, narrowed by up to three of: its latency, and tags RedstoneDB finds, like synced, torchless, alpha, a design, an orientation, or a pitch class. Fixed-width boards count the full bounding box at that width. Eight copies of a 3-high slice stacked 2 blocks apart are 17 blocks high, including the first slice." }
                         li { "Gates, monostables, inverters, registers, buffers, and RAM rank as cells, at no width: an 8-bit XOR gate is eight XOR gates. A board of them can narrow to a pitch class, like 2-wide stackable, and ranks them by their blocks a bit: each copy's step that way where it names one, or, under Alone, each build's box by itself, without the air its copies need. Those on shared lines show how many copies still work." }
                         li { "A looser class's board takes the tighter classes' builds too, so a 2-wide stackable gate can hold the smallest 4-wide stackable record; if it holds the 2-wide one as well, it's listed once, as 2-wide." }
                         li { "Builds whose inputs are interleaved, A's and B's bits taking turns along one row, compete on their own boards, or with the rest when you ask for both." }

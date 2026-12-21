@@ -2235,6 +2235,15 @@ async fn build_records_follow_ties_stacks_and_public_participation() {
     let page = fragment().send().await.unwrap().text().await.unwrap();
     assert!(page.contains("Fastest 8-bit adder"));
     assert!(page.contains("4 ticks · Stacked from 1 bit"));
+    let board = site
+        .get("/leaderboards/adder?width=8", None)
+        .await
+        .text()
+        .await
+        .unwrap();
+    // The first copy spans 40 blocks, the remaining seven add two each.
+    assert!(board.contains("1350 blocks"));
+    assert!(!board.contains("blocks per copy"));
     let page = site.get(&path(3), None).await.text().await.unwrap();
     assert!(!page.contains("Records held"));
     builds::set_visibility(db, &ids[3], Visibility::Unlisted)

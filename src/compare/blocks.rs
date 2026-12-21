@@ -94,12 +94,31 @@ pub fn aligned(old: &Blocks, new: &Blocks) -> (Comparison, Pos) {
     (best, best_shift)
 }
 
+/// Persistent data that can change an input or a comparator reading.
+/// Saved comparator output is transient. Item order in the file does
+/// not affect the contents a comparator reads.
+#[derive(PartialEq, Eq)]
+pub(crate) enum Contents<'a> {
+    Sign(&'a [String]),
+    Inventory(Vec<&'a (String, u32)>),
+}
+
+pub(crate) fn contents(blocks: &Blocks, pos: Pos) -> Option<Contents<'_>> {
+    if let Some(lines) = blocks.signs.get(&pos) {
+        return Some(Contents::Sign(lines));
+    }
+    let items = blocks.containers.get(&pos)?;
+    let mut stacks: Vec<_> = items.iter().collect();
+    stacks.sort_unstable();
+    (!stacks.is_empty()).then_some(Contents::Inventory(stacks))
+}
+
 /// Each block other than air, by position, as `compare` compares it.
-fn solid(blocks: &Blocks) -> HashMap<Pos, String> {
+fn solid(blocks: &Blocks) -> HashMap<Pos, (String, Option<Contents<'_>>)> {
     blocks
         .iter()
         .filter(|&(_, state)| state != schem::AIR)
-        .map(|(pos, state)| (pos, compared(state)))
+        .map(|(pos, state)| (pos, (compared(state), contents(blocks, pos))))
         .collect()
 }
 
