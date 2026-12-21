@@ -20,7 +20,7 @@ use crate::{
     store::{builds, versions},
     web::{
         self, app_state::AppState, error::AppError,
-        extractors::session::SignedIn,
+        extractors::session::SignedIn, limit,
     },
 };
 
@@ -38,6 +38,7 @@ pub(super) async fn download(
 
     let mut tx = state.db.begin().await?;
     let found = viewable(&mut tx, &user, &ids).await?;
+    limit::files(user.id, ids.len())?;
     let (files, numbers) = files(&mut tx, found).await?;
     tx.commit().await?;
     let data = tokio::task::spawn_blocking(move || archive(files)).await??;

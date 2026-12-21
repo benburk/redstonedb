@@ -2349,3 +2349,50 @@ async fn bedrock_upload_stays_original_and_untested() {
     let saved = builds::get(&site.db, id).await.unwrap().unwrap();
     assert!(saved.file.bedrock && saved.untested());
 }
+
+#[tokio::test]
+async fn downloads_and_viewer_copies_have_allowances_of_their_own() {
+    let site = Site::start().await;
+    let owner = common::sign_in(&site.db, "1", "steve").await;
+    let cookie = site.session(&owner).await;
+    let id = site.adder(&owner).await;
+    app::ingest::jobs::complete(&site.db, &id).await.unwrap();
+
+    // An account gets sixty files at once, then waits.
+    let download = format!("/schematics/{id}/download");
+    for _ in 0..60 {
+        let ok = site.get(&download, Some(&cookie)).await;
+        assert_eq!(ok.status(), StatusCode::OK);
+    }
+    let refused = site.get(&download, Some(&cookie)).await;
+    assert_eq!(refused.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert!(refused.headers().contains_key(header::RETRY_AFTER));
+
+    // The viewer's copy, signed out, is limited by network: two addresses
+    // of one /24 share thirty, and another network has its own.
+    let preview = |ip: &'static str| {
+        site.client
+            .get(format!(
+                "{}/schematics/{id}/download?preview=yes",
+                site.base
+            ))
+            .header("x-forwarded-for", ip)
+            .send()
+    };
+    for n in 0..30 {
+        let ip = if n % 2 == 0 {
+            "198.51.100.7"
+        } else {
+            "198.51.100.8"
+        };
+        assert_eq!(preview(ip).await.unwrap().status(), StatusCode::OK);
+    }
+    assert_eq!(
+        preview("198.51.100.9").await.unwrap().status(),
+        StatusCode::TOO_MANY_REQUESTS
+    );
+    assert_eq!(
+        preview("203.0.113.7").await.unwrap().status(),
+        StatusCode::OK
+    );
+}

@@ -31,7 +31,7 @@ use crate::{
         build::download::{self, Download},
         error::AppError,
         extractors::{fixi::Fixi, session::SignedIn},
-        href,
+        href, limit,
         schemati::view::{Connection, Offered},
     },
 };
@@ -369,6 +369,7 @@ pub async fn send(
         serde_urlencoded::from_bytes(&form).map_err(unread)?;
     let sent = match Connected::of(&state.db, &user).await? {
         Some(connected) => {
+            limit::files(user.id, 1)?;
             let theme =
                 crate::store::users::palette(&state.db, user.id).await?;
             let palette = asked.palette(fields, theme)?;

@@ -26,6 +26,9 @@ pub enum AppError {
     /// A request no page of the site sends, with a sentence saying what is
     /// wrong with it.
     BadRequest(String),
+    /// Past an allowance of [`crate::web::limit`], with how long until
+    /// there is room again.
+    TooManyRequests(std::time::Duration),
 }
 
 /// Which page a 404 or 403 answer still needs. The page shows the header
@@ -82,6 +85,7 @@ impl IntoResponse for AppError {
             AppError::BadRequest(why) => {
                 (StatusCode::BAD_REQUEST, why).into_response()
             }
+            AppError::TooManyRequests(wait) => super::limit::too_many(wait),
         }
     }
 }
