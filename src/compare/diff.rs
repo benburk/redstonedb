@@ -127,7 +127,10 @@ pub fn diff(old: &[u8], new: &[u8]) -> Result<Diff> {
     for pos in places {
         let was = before.get(&pos).and_then(|state| part(state));
         let is = after.get(&pos).and_then(|state| part(state));
-        if was == is {
+        if was == is
+            && blocks::contents(&old_blocks, pos)
+                == blocks::contents(&new_blocks, to_new(pos))
+        {
             continue;
         }
         // Not the same, so a building block on either side went or came,
