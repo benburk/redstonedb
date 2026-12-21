@@ -237,7 +237,7 @@ fn sidebar(viewer: Option<&User>, current_path: &str) -> Markup {
                 ul class="flex flex-col gap-0.5" {
                     (link("/about", icons::INFO, "About", current("/about")))
                     (link("/about/recognized", icons::CHECK, "Build Analysis", current("/about/recognized")))
-                    (link("/about/scraping", icons::DOWNLOAD, "Scraping and dumps", current("/about/scraping")))
+                    (link("/about/scraping", icons::DOWNLOAD, "Data dumps", current("/about/scraping")))
                     (link("/about/credits", icons::HEART, "Credits", current("/about/credits")))
                     @if viewer.is_some_and(User::can_delete) {
                         (link("/reports", icons::FLAG, "Build reports", current("/reports")))
