@@ -218,17 +218,17 @@ pub fn timing_section(timing: &Timing, trace: Option<&str>) -> Markup {
     }
 }
 
-/// The inputs `glitch` changed to from all off, such as `A=0, B=1`.
-fn case_words(glitch: &Glitch, inputs: &[InputTiming]) -> String {
+/// The inputs at either end of a change, such as `A=0, B=1`.
+fn case_words(values: &[Value], inputs: &[InputTiming]) -> String {
     inputs
         .iter()
-        .zip(&glitch.case)
+        .zip(values)
         .map(|(input, value)| format!("{}={value}", input.name))
         .collect::<Vec<_>>()
         .join(", ")
 }
 
-/// The first change from all off in which `name` glitched: its value at
+/// A recorded change in which `name` glitched: its value at
 /// each tick from t = 0 until it settles, the ticks it is wrong
 /// marked, and what it should hold.
 fn glitch_example(
@@ -251,7 +251,15 @@ fn glitch_example(
             .map_or(glitch.before, |&(_, value)| value)
     };
     html! {
-        p class="mt-4 font-semibold" { "Glitch: " (name) ", all off → " (case_words(glitch, inputs)) }
+        p class="mt-4 font-semibold" {
+            "Glitch: " (name) ", "
+            @if glitch.from.iter().all(|&value| value == 0) {
+                "all off"
+            } @else {
+                (case_words(&glitch.from, inputs))
+            }
+            " → " (case_words(&glitch.case, inputs))
+        }
         div class="relative mt-1 overflow-x-auto" {
             table class="border-collapse tabular-nums" {
                 caption class="sr-only" { "Glitch: " (name) ", tick by tick" }
@@ -470,6 +478,37 @@ fn marked_bits(value: Value, expected: Value, width: usize) -> Markup {
             } @else {
                 mark class="bg-transparent font-semibold text-danger" { (digit) }
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn glitch_label_uses_the_recorded_starting_inputs() {
+        let inputs = ["A", "B", "carry in"].map(|name| InputTiming {
+            name: name.to_owned(),
+            tick: None,
+            earliest: None,
+            port: None,
+        });
+        let render = |from| {
+            let glitch = Glitch {
+                from,
+                case: vec![1, 0, 1],
+                before: 1,
+                steps: vec![(4, 0), (6, 1)],
+            };
+            glitch_example("carry out", &glitch, &inputs).into_string()
+        };
+        assert!(
+            render(vec![1, 1, 0])
+                .contains("A=1, B=1, carry in=0 → A=1, B=0, carry in=1")
+        );
+        for from in [vec![], vec![0, 0, 0]] {
+            assert!(render(from).contains("all off → A=1, B=0, carry in=1"));
         }
     }
 }
