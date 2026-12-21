@@ -19,13 +19,14 @@ use crate::{
             layout::base,
             locked_download,
             text::{dimensions, plural},
-            viewer::viewer_3d_sides,
+            viewer::{viewer_3d_sides, viewer_locked},
         },
     },
 };
 
 /// The diff of build `s`'s versions `from` and `to`, older first, of its
-/// `versions`, newest first, which changed as `counts` says.
+/// `versions`, newest first, which changed as `counts` says;
+/// in 3D only if `shown_3d`.
 pub fn diff_page(
     viewer: Option<&User>,
     s: &Build,
@@ -33,6 +34,7 @@ pub fn diff_page(
     (from, to): (i64, i64),
     counts: Counts,
     size: Pos,
+    shown_3d: bool,
 ) -> Markup {
     let path = href::build(&s.id);
     let between = format!("from={from}&to={to}");
@@ -58,11 +60,15 @@ pub fn diff_page(
             }
             div class="grid grid-cols-[minmax(0,1fr)] items-start gap-8 desktop:grid-cols-[var(--container-form)_minmax(0,1fr)]" {
                 div class="desktop:sticky desktop:top-4 desktop:order-last" {
-                    (viewer_3d_sides(
-                        (&preview("after"), &preview("before")),
-                        (&format!("Before, v{from}"), &format!("After, v{to}")),
-                        Some(size),
-                    ))
+                    @if shown_3d {
+                        (viewer_3d_sides(
+                            (&preview("after"), &preview("before")),
+                            (&format!("Before, v{from}"), &format!("After, v{to}")),
+                            Some(size),
+                        ))
+                    } @else {
+                        (viewer_locked(None))
+                    }
                 }
                 div class="flex flex-col gap-8" {
                     section aria-labelledby="changed-heading" {

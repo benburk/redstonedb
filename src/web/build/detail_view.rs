@@ -32,7 +32,7 @@ use crate::{
             layout::{self, base_previewed},
             summary::{self, size},
             text::{self, grouped, percent},
-            viewer::{beside, viewer_3d},
+            viewer::{beside, viewer_3d, viewer_locked},
         },
     },
 };
@@ -71,6 +71,8 @@ pub struct BuildPage<'a> {
     pub colours: ColoursShown,
     /// The full box the renderer loads, including any outer interface.
     pub viewer_size: Option<Pos>,
+    /// Whether the viewer may see it in 3D, rather than only pictured.
+    pub shown_3d: bool,
     /// The listing the viewer came to it from, such as a search, which
     /// its breadcrumbs link back to and deleting it returns to.
     pub from: Option<&'a str>,
@@ -102,6 +104,7 @@ pub fn schematic_page(viewer: Option<&User>, page: &BuildPage) -> Markup {
         favorited,
         colours,
         viewer_size,
+        shown_3d,
         from,
     } = *page;
     let report = simulation.as_ref();
@@ -145,11 +148,15 @@ pub fn schematic_page(viewer: Option<&User>, page: &BuildPage) -> Markup {
             (beside(
                 &html! {
                     (colours_switch(&path, colours, from))
-                    (viewer_3d(
-                        &format!("{path}/download?preview=yes&colours={chosen}"),
-                        viewer_size,
-                        Some(&thumbnail),
-                    ))
+                    @if shown_3d {
+                        (viewer_3d(
+                            &format!("{path}/download?preview=yes&colours={chosen}"),
+                            viewer_size,
+                            Some(&thumbnail),
+                        ))
+                    } @else {
+                        (viewer_locked(Some(&thumbnail)))
+                    }
                 },
                 &build_info(s, similar, file, report, records),
                 false,

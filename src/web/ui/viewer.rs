@@ -74,6 +74,24 @@ pub(crate) fn viewer_3d_sides(
     )
 }
 
+/// What stands in for the 3D view for someone signed out: the build's
+/// `thumbnail`, if given, and the way to sign in.
+pub(crate) fn viewer_locked(thumbnail: Option<&str>) -> Markup {
+    html! {
+        div class="overflow-hidden rounded-overlay border border-line bg-sidebar" {
+            @if let Some(thumbnail) = thumbnail {
+                div class="relative flex aspect-[4/3] max-h-[50vh] items-center justify-center border-b border-line text-meta text-muted" {
+                    img data-thumbnail src=(thumbnail) alt="Isometric preview of the schematic"
+                        width="640" height="480" class="absolute inset-0 size-full object-contain";
+                }
+            }
+            div class="p-4" {
+                a href="/sessions/new" class="btn btn-quiet" { "Sign in to view in 3D" }
+            }
+        }
+    }
+}
+
 fn viewer(
     contents: &Markup,
     size: Option<Pos>,

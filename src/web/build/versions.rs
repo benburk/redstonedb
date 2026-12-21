@@ -273,6 +273,7 @@ pub async fn diff_page(
     let (from, to) = between.pick(&versions).ok_or(AppError::NotFound)?;
     let (old, new) = files(db, &id, from, to).await?;
     let diff = diff::diff(&old, &new).map_err(AppError::from)?;
+    let shown_3d = state.open.shows(db, viewer.as_ref(), &s).await?;
     Ok(visibility_headers(
         &s,
         diff_view::diff_page(
@@ -282,6 +283,7 @@ pub async fn diff_page(
             (from, to),
             diff.counts,
             diff.size,
+            shown_3d,
         )
         .into_response(),
     ))
@@ -313,6 +315,9 @@ pub async fn diff_file(
     let s = builds::get_viewable(db, &id, viewer.as_ref())
         .await?
         .ok_or(AppError::NotFound)?;
+    if preview && !state.open.shows(db, viewer.as_ref(), &s).await? {
+        return Err(AppError::ViewerSignedOut);
+    }
     let versions = versions::list(db, &id).await?;
     let (from, to) = between.pick(&versions).ok_or(AppError::NotFound)?;
     let (old, new) = files(db, &id, from, to).await?;

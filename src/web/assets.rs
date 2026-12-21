@@ -138,24 +138,29 @@ pub(crate) const GUIDE: [Asset; 11] = [
 /// What crawlers are asked to leave alone.
 const ROBOTS: &str = include_str!("../../static/robots.txt");
 
+/// What the site asks of AI agents and scripts, where they look for it.
+const LLMS: &str = include_str!("../../static/llms.txt");
+
 /// The static assets, served without request logging.
 pub fn static_router() -> Router<AppState> {
-    let robots = Router::new().route(
-        "/robots.txt",
-        get(|| async {
+    let text = |contents: &'static str| {
+        get(move || async move {
             (
                 [
                     (header::CONTENT_TYPE, "text/plain; charset=utf-8"),
                     (header::CACHE_CONTROL, "public, max-age=86400"),
                 ],
-                ROBOTS,
+                contents,
             )
-        }),
-    );
+        })
+    };
+    let texts = Router::new()
+        .route("/robots.txt", text(ROBOTS))
+        .route("/llms.txt", text(LLMS));
     ASSETS
         .into_iter()
         .chain(GUIDE)
-        .fold(robots, |router, asset| {
+        .fold(texts, |router, asset| {
             router.route(
                 asset.path,
                 get(move || async move {

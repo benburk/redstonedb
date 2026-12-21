@@ -74,6 +74,7 @@ async fn main() {
         http,
         thumbnails: std::sync::Arc::default(),
         analyses: std::sync::Arc::default(),
+        open: app::web::app_state::Open::default(),
     };
 
     let trace_layer = TraceLayer::new_for_http()

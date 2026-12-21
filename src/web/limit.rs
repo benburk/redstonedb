@@ -48,12 +48,19 @@ static FILES: Limiter = Limiter::new(Rate {
     every: Duration::from_mins(2),
 });
 
-/// The 3D viewer's copies of build files, by account, or for no account by
-/// network, so a scraper can't spread across the addresses of one network:
-/// a build's page fetches one each time it opens or its colours change.
-/// People viewing builds peaked at ten a minute; three scripts each took
-/// every build there was through it, at up to fifty-seven a minute.
-static PREVIEWS: Limiter = Limiter::new(Rate {
+/// The 3D viewer's copies of build files, by account: a build's page
+/// fetches one each time it opens or its colours change. No one viewing
+/// builds in a week of the site's logs would have met this, and taking
+/// every build through it takes a day.
+static VIEWS: Limiter = Limiter::new(Rate {
+    burst: 100.0,
+    every: Duration::from_mins(5),
+});
+
+/// The viewer's copies for someone signed out, of the few builds open to
+/// them, by network, so a script can't spread across one network's
+/// addresses.
+static OPEN_VIEWS: Limiter = Limiter::new(Rate {
     burst: 30.0,
     every: Duration::from_secs(20),
 });
@@ -164,12 +171,12 @@ pub(crate) fn preview(
     account: Option<Uuid>,
     ip: Option<&str>,
 ) -> Result<(), AppError> {
-    let key = match (account, ip) {
-        (Some(account), _) => account.to_string(),
-        (None, Some(ip)) => network(ip),
-        (None, None) => return Ok(()),
-    };
-    PREVIEWS.take(&key, 1.0).map_err(AppError::TooManyRequests)
+    match (account, ip) {
+        (Some(account), _) => VIEWS.take(&account.to_string(), 1.0),
+        (None, Some(ip)) => OPEN_VIEWS.take(&network(ip), 1.0),
+        (None, None) => Ok(()),
+    }
+    .map_err(AppError::TooManyRequests)
 }
 
 /// Answers 429 to an address past its allowance of pages with a query.
@@ -212,7 +219,9 @@ pub(crate) fn too_many(wait: Duration) -> Response {
     (
         StatusCode::TOO_MANY_REQUESTS,
         [(header::RETRY_AFTER, wait.as_secs().max(1).to_string())],
-        "Too many requests",
+        "Too many requests. If you want many of the builds, please don't \
+         scrape them: message @embizone on Discord and ask for a dump. See \
+         https://redstonedb.com/about/scraping",
     )
         .into_response()
 }

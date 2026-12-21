@@ -5,6 +5,7 @@ mod bulk;
 pub(crate) mod home_view;
 pub(crate) mod list;
 pub(crate) mod list_view;
+pub(crate) mod open;
 pub(crate) mod query;
 mod selection_view;
 pub(crate) mod similar;
