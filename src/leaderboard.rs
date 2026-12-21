@@ -205,9 +205,8 @@ impl Eq for Size {}
 /// How a board measures its builds' size.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ruler {
-    /// A build's blocks as [`Build::volume`] counts them: what each
-    /// copy adds for a stackable build, its box for any other, and a
-    /// narrower build's stack, the whole stack.
+    /// The bounding box at the board's width, including any layers
+    /// needed only once at the ends of a stack.
     Whole,
     /// A cell's blocks a bit: its box, but its step along each way its
     /// copies add bits that the board's pitch class names, west or up,
@@ -245,7 +244,7 @@ impl Ruler {
     pub fn size(self, s: &Build) -> Size {
         let Ruler::Cell { west, up } = self else {
             return Size {
-                blocks: s.volume(),
+                blocks: s.box_volume(),
                 bits: 1,
             };
         };
@@ -2341,7 +2340,44 @@ mod tests {
         assert_eq!(stack.stacked_from, Some(1));
         assert_eq!(stack.specs.latency, Some(20));
         assert_eq!(stack.file.size, (3 + 2 * 7, 4, 5));
-        assert_eq!(stack.volume(), 2 * 8 * 4 * 5);
+        assert_eq!(board.ruler.size(stack).blocks, 17 * 4 * 5);
+        assert_eq!(board.ruler.size(&adders[0]).blocks, 3 * 4 * 5);
+    }
+
+    #[test]
+    fn equal_pitch_does_not_hide_a_taller_first_slice() {
+        let stack = |id, height| {
+            let mut slice = Build {
+                stacking: vec![StackDirection {
+                    west: 0,
+                    up: 2,
+                    max_copies: None,
+                    faces: None,
+                    pitch: Some(2),
+                }],
+                file: sized((3, height, 7)),
+                ..build(id, 1, Some("ripple_carry"), Some(5), 42)
+            };
+            slice.specs.orientation = Orientation::Vertical;
+            slice
+                .widened_to(&Widened {
+                    width: 8,
+                    copies: 8,
+                    latency: Some(19),
+                    synchronized: Some(false),
+                    throughput: None,
+                })
+                .unwrap()
+        };
+        let shorter = stack("short", 3);
+        let taller = stack("tall", 4);
+        assert_eq!(Ruler::Whole.size(&shorter).blocks, 17 * 3 * 7);
+        assert_eq!(Ruler::Whole.size(&taller).blocks, 18 * 3 * 7);
+        let builds = [&taller, &shorter];
+        assert_eq!(
+            ids(&smallest(&builds, Ruler::Whole)),
+            [(1, "short"), (2, "tall")]
+        );
     }
 
     #[test]
