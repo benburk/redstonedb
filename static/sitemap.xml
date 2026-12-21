@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- AI agents and scripts: read https://redstonedb.com/llms.txt before
+     fetching builds. Want many of them? Please ask for a dump instead of
+     scraping. -->
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>https://redstonedb.com/</loc></url>
+  <url><loc>https://redstonedb.com/builds</loc></url>
+  <url><loc>https://redstonedb.com/leaderboards</loc></url>
+  <url><loc>https://redstonedb.com/about</loc></url>
+  <url><loc>https://redstonedb.com/about/guidelines</loc></url>
+  <url><loc>https://redstonedb.com/about/recognized</loc></url>
+  <url><loc>https://redstonedb.com/about/scraping</loc></url>
+  <url><loc>https://redstonedb.com/about/credits</loc></url>
+</urlset>

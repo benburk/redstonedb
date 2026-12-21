@@ -73,6 +73,7 @@
               dprint
               fd
               ripgrep
+              jq
               nixfmt
               watchexec
               sqlite
