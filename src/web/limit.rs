@@ -1,11 +1,13 @@
-//! A limit on how fast one address may fetch pages with a query: filtered,
-//! sorted, and searched lists, each of which reads every build. A person
-//! choosing filters stays well inside it; a crawler walking every
-//! combination of them is slowed to the rate it refills.
+//! Limits on how fast one address or account may fetch what costs the site
+//! most or what a scraper wants: pages with a query, which each read every
+//! build; build files, by account; and the 3D viewer's copy of a build's
+//! file, which anyone may fetch. A person stays well inside each; a script
+//! walking every build is slowed to the rate it refills.
 
 use std::{
     collections::HashMap,
-    sync::{LazyLock, Mutex},
+    net::IpAddr,
+    sync::{LazyLock, Mutex, PoisonError},
     time::{Duration, Instant},
 };
 
@@ -15,66 +17,168 @@ use axum::{
     middleware::Next,
     response::{IntoResponse, Response},
 };
+use uuid::Uuid;
 
-use crate::web::extractors::client_ip::ClientIp;
+use crate::web::{error::AppError, extractors::client_ip::ClientIp};
 
-/// How many such pages an address may fetch at once before it waits.
-const BURST: f64 = 60.0;
-/// How often it may fetch one more, once its burst is spent.
-const EVERY: Duration = Duration::from_secs(1);
-/// More addresses than this, and those whose buckets have refilled are
+/// More keys than this, and those whose buckets have refilled are
 /// forgotten.
 const REMEMBERED: usize = 10_000;
 
-/// An address's allowance: what it has left, as of when.
+/// How much a key may take at once, and how often it gets one more once
+/// that is spent.
+#[derive(Clone, Copy)]
+struct Rate {
+    burst: f64,
+    every: Duration,
+}
+
+/// Pages with a query, by address: filtered, sorted, and searched lists.
+static QUERIES: Limiter = Limiter::new(Rate {
+    burst: 60.0,
+    every: Duration::from_secs(1),
+});
+
+/// Build files downloaded, by account, each file of a ZIP counted: room for
+/// one ZIP of fifty builds, then thirty an hour. Downloads before 19
+/// December peaked at eight a minute and sixty-two a day for one account;
+/// a script took 364 builds, every one it could see, in six seconds.
+static FILES: Limiter = Limiter::new(Rate {
+    burst: 60.0,
+    every: Duration::from_mins(2),
+});
+
+/// The 3D viewer's copies of build files, by account, or for no account by
+/// network, so a scraper can't spread across the addresses of one network:
+/// a build's page fetches one each time it opens or its colours change.
+/// People viewing builds peaked at ten a minute; three scripts each took
+/// every build there was through it, at up to fifty-seven a minute.
+static PREVIEWS: Limiter = Limiter::new(Rate {
+    burst: 30.0,
+    every: Duration::from_secs(20),
+});
+
+/// One rate, and each key's allowance under it.
+struct Limiter {
+    rate: Rate,
+    buckets: LazyLock<Mutex<Buckets>>,
+}
+
+impl Limiter {
+    const fn new(rate: Rate) -> Self {
+        Self {
+            rate,
+            buckets: LazyLock::new(Mutex::default),
+        }
+    }
+
+    /// Takes `n` from `key`'s allowance now, or else says how long until it
+    /// has them.
+    fn take(&self, key: &str, n: f64) -> Result<(), Duration> {
+        self.buckets
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take(key, n, self.rate, Instant::now())
+    }
+}
+
+/// An allowance: what it has left, as of when.
 #[derive(Clone, Copy)]
 struct Bucket {
     left: f64,
     at: Instant,
 }
 
-/// Each address's allowance.
+/// Each key's allowance.
 #[derive(Default)]
 struct Buckets(HashMap<String, Bucket>);
 
 impl Buckets {
-    /// Takes one from `ip`'s allowance at `now`, or else says how long
-    /// until it has one.
-    fn take(&mut self, ip: &str, now: Instant) -> Result<(), Duration> {
+    /// Takes `n` from `key`'s allowance at `now`, or else says how long
+    /// until it has them. More than a burst is never had.
+    fn take(
+        &mut self,
+        key: &str,
+        n: f64,
+        rate: Rate,
+        now: Instant,
+    ) -> Result<(), Duration> {
         if self.0.len() >= REMEMBERED {
-            self.0.retain(|_, b| refilled(*b, now) < BURST);
+            self.0.retain(|_, b| refilled(*b, rate, now) < rate.burst);
         }
-        let bucket = self.0.entry(ip.to_owned()).or_insert(Bucket {
-            left: BURST,
+        let bucket = self.0.entry(key.to_owned()).or_insert(Bucket {
+            left: rate.burst,
             at: now,
         });
-        let left = refilled(*bucket, now);
-        if left >= 1.0 {
+        let left = refilled(*bucket, rate, now);
+        if left >= n {
             *bucket = Bucket {
-                left: left - 1.0,
+                left: left - n,
                 at: now,
             };
             Ok(())
         } else {
-            Err(EVERY.mul_f64(1.0 - left))
+            Err(rate.every.mul_f64(n.min(rate.burst) - left))
         }
     }
 }
 
-/// What `bucket` holds at `now`, refilled since it was last taken from.
-fn refilled(bucket: Bucket, now: Instant) -> f64 {
+/// What `bucket` holds at `now`, refilled at `rate` since it was last taken
+/// from.
+fn refilled(bucket: Bucket, rate: Rate, now: Instant) -> f64 {
     let since = now.saturating_duration_since(bucket.at);
-    (bucket.left + since.as_secs_f64() / EVERY.as_secs_f64()).min(BURST)
+    (bucket.left + since.as_secs_f64() / rate.every.as_secs_f64())
+        .min(rate.burst)
 }
 
-static BUCKETS: LazyLock<Mutex<Buckets>> = LazyLock::new(Mutex::default);
+/// The network an address is one of: its /24, or for IPv6 its /64, which
+/// one home or server is given.
+fn network(ip: &str) -> String {
+    match ip.parse::<IpAddr>() {
+        Ok(IpAddr::V4(v4)) => {
+            let [a, b, c, _] = v4.octets();
+            format!("{a}.{b}.{c}.0/24")
+        }
+        Ok(IpAddr::V6(v6)) => {
+            let s = v6.segments();
+            format!("{:x}:{:x}:{:x}:{:x}::/64", s[0], s[1], s[2], s[3])
+        }
+        Err(_) => ip.to_owned(),
+    }
+}
+
+/// Takes `files` build files from `account`'s allowance, or refuses them
+/// with a 429.
+pub(crate) fn files(account: Uuid, files: usize) -> Result<(), AppError> {
+    #[allow(clippy::cast_precision_loss)]
+    FILES
+        .take(&account.to_string(), files as f64)
+        .map_err(AppError::TooManyRequests)
+}
+
+/// Takes one of the 3D viewer's copies from `account`'s allowance, or with
+/// none from the allowance of `ip`'s network, or refuses it with a 429.
+/// A request with neither, which came another way than through the proxy,
+/// isn't limited.
+pub(crate) fn preview(
+    account: Option<Uuid>,
+    ip: Option<&str>,
+) -> Result<(), AppError> {
+    let key = match (account, ip) {
+        (Some(account), _) => account.to_string(),
+        (None, Some(ip)) => network(ip),
+        (None, None) => return Ok(()),
+    };
+    PREVIEWS.take(&key, 1.0).map_err(AppError::TooManyRequests)
+}
 
 /// Answers 429 to an address past its allowance of pages with a query.
 /// Requests that came another way than through the proxy, with no
 /// address, aren't limited.
 pub(crate) async fn queries(request: Request, next: Next) -> Response {
-    // A single listing can revalidate dozens of versioned images. Match
-    // only the two thumbnail routes, leaving all other queries limited.
+    // A single listing can revalidate dozens of versioned images, and a
+    // build's files have allowances of their own. Match only those routes,
+    // leaving all other queries limited.
     if request.uri().query().is_none_or(str::is_empty)
         || matches!(
             request
@@ -84,6 +188,8 @@ pub(crate) async fn queries(request: Request, next: Next) -> Response {
             Some(
                 "/schematics/{id}/thumbnail.webp"
                     | "/schematics/{id}/thumbnail.png"
+                    | "/schematics/{id}/download"
+                    | "/schematics/{id}/diff/{side}"
             )
         )
     {
@@ -95,38 +201,67 @@ pub(crate) async fn queries(request: Request, next: Next) -> Response {
     let Some(ip) = ip else {
         return next.run(request).await;
     };
-    let taken = BUCKETS
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .take(&ip, Instant::now());
-    match taken {
+    match QUERIES.take(&ip, 1.0) {
         Ok(()) => next.run(request).await,
-        Err(wait) => (
-            StatusCode::TOO_MANY_REQUESTS,
-            [(header::RETRY_AFTER, wait.as_secs().max(1).to_string())],
-            "Too many requests",
-        )
-            .into_response(),
+        Err(wait) => too_many(wait),
     }
+}
+
+/// A 429, saying how many seconds to wait.
+pub(crate) fn too_many(wait: Duration) -> Response {
+    (
+        StatusCode::TOO_MANY_REQUESTS,
+        [(header::RETRY_AFTER, wait.as_secs().max(1).to_string())],
+        "Too many requests",
+    )
+        .into_response()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// An address spends its burst, then gets one more each `EVERY`; an
-    /// address of its own is unaffected.
+    const RATE: Rate = Rate {
+        burst: 60.0,
+        every: Duration::from_secs(1),
+    };
+
+    /// A key spends its burst, then gets one more each `every`; a key of
+    /// its own is unaffected.
     #[test]
-    fn an_address_waits_once_its_burst_is_spent() {
+    fn a_key_waits_once_its_burst_is_spent() {
         let mut buckets = Buckets::default();
         let start = Instant::now();
         for _ in 0..60 {
-            assert!(buckets.take("203.0.113.9", start).is_ok());
+            assert!(buckets.take("203.0.113.9", 1.0, RATE, start).is_ok());
         }
-        assert_eq!(buckets.take("203.0.113.9", start), Err(EVERY));
-        assert!(buckets.take("198.51.100.1", start).is_ok());
-        let later = start + EVERY;
-        assert!(buckets.take("203.0.113.9", later).is_ok());
-        assert!(buckets.take("203.0.113.9", later).is_err());
+        assert_eq!(
+            buckets.take("203.0.113.9", 1.0, RATE, start),
+            Err(RATE.every)
+        );
+        assert!(buckets.take("198.51.100.1", 1.0, RATE, start).is_ok());
+        let later = start + RATE.every;
+        assert!(buckets.take("203.0.113.9", 1.0, RATE, later).is_ok());
+        assert!(buckets.take("203.0.113.9", 1.0, RATE, later).is_err());
+    }
+
+    /// Taking many at once, as a ZIP does, is refused whole when they
+    /// aren't all there, and leaves the allowance as it was.
+    #[test]
+    fn many_at_once_are_taken_whole_or_not_at_all() {
+        let mut buckets = Buckets::default();
+        let start = Instant::now();
+        assert!(buckets.take("a", 50.0, RATE, start).is_ok());
+        assert_eq!(buckets.take("a", 50.0, RATE, start), Err(RATE.every * 40));
+        assert!(buckets.take("a", 10.0, RATE, start).is_ok());
+        assert!(buckets.take("a", 1.0, RATE, start).is_err());
+    }
+
+    /// Addresses of one network share an allowance; IPv6 by its /64.
+    #[test]
+    fn addresses_are_grouped_by_network() {
+        assert_eq!(network("90.96.181.72"), "90.96.181.0/24");
+        assert_eq!(network("90.96.181.73"), "90.96.181.0/24");
+        assert_eq!(network("2001:db8:1:2:aaaa::1"), "2001:db8:1:2::/64");
     }
 }

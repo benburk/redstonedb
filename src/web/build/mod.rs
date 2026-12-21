@@ -1,7 +1,7 @@
 //! One build: its page, its file, its simulation and timing, and its
 //! versions. A download takes an account, and is counted and logged,
 //! unless it is the 3D viewer's `?preview=yes` fetch, which anyone may
-//! make, or a HEAD request.
+//! make, or a HEAD request; each is limited, see [`crate::web::limit`].
 
 pub(crate) mod actions_view;
 pub(crate) mod bulk_download;

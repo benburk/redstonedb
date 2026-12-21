@@ -23,6 +23,7 @@ use crate::{
     web::{
         self, account::settings::PaletteFields, app_state::AppState,
         build::detail::visibility_headers, error::AppError,
+        extractors::client_ip::ClientIp, limit,
     },
 };
 
@@ -144,6 +145,7 @@ pub async fn download(
     Path(id): Path<String>,
     State(state): State<AppState>,
     viewer: Option<User>,
+    ClientIp(ip): ClientIp,
     method: Method,
     Query(asked): Query<Download>,
     Query(fields): Query<PaletteFields>,
@@ -158,6 +160,13 @@ pub async fn download(
         .await?
         .ok_or(AppError::NotFound)?;
     let counted = !preview && method == Method::GET;
+    match &viewer {
+        _ if preview => {
+            limit::preview(viewer.as_ref().map(|u| u.id), ip.as_deref())?;
+        }
+        Some(user) if counted => limit::files(user.id, 1)?,
+        _ => {}
+    }
     let theme = match &viewer {
         Some(user) => crate::store::users::palette(&state.db, user.id).await?,
         None => None,

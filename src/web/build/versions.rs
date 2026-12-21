@@ -33,7 +33,7 @@ use crate::{
             client_ip::ClientIp,
             session::{Moderator, SignedIn, Uploader},
         },
-        href,
+        href, limit,
     },
 };
 
@@ -51,6 +51,7 @@ pub async fn download(
     let data = versions::data(&state.db, &id, number)
         .await?
         .ok_or(AppError::NotFound)?;
+    limit::files(user.id, 1)?;
     let data = if s.file.bedrock {
         data
     } else {
@@ -293,6 +294,7 @@ pub async fn diff_file(
     Path((id, side)): Path<(String, String)>,
     State(state): State<AppState>,
     viewer: Option<User>,
+    ClientIp(ip): ClientIp,
     method: Method,
     Query(between): Query<Between>,
 ) -> Result<Response, AppError> {
@@ -300,6 +302,13 @@ pub async fn diff_file(
     let preview = between.preview.is_some();
     if !preview && viewer.is_none() {
         return Err(AppError::SignedOut);
+    }
+    match &viewer {
+        _ if preview => {
+            limit::preview(viewer.as_ref().map(|u| u.id), ip.as_deref())?;
+        }
+        Some(user) if method == Method::GET => limit::files(user.id, 1)?,
+        _ => {}
     }
     let s = builds::get_viewable(db, &id, viewer.as_ref())
         .await?
