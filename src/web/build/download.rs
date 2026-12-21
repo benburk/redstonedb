@@ -159,6 +159,9 @@ pub async fn download(
     let s = builds::get_viewable(&state.db, &id, viewer.as_ref())
         .await?
         .ok_or(AppError::NotFound)?;
+    if preview && !state.open.shows(&state.db, viewer.as_ref(), &s).await? {
+        return Err(AppError::ViewerSignedOut);
+    }
     let counted = !preview && method == Method::GET;
     match &viewer {
         _ if preview => {

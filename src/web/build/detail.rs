@@ -282,6 +282,7 @@ pub async fn detail(
         Some(user) => builds::favorited(db, user.id, &id).await?,
         None => false,
     };
+    let shown_3d = state.open.shows(db, user_opt.as_ref(), &s).await?;
     // A build under Other shows as its author made it until another is
     // chosen, as nothing checks what its lines are.
     let other = s.category == crate::category::OTHER;
@@ -325,6 +326,7 @@ pub async fn detail(
                 favorited,
                 colours,
                 viewer_size,
+                shown_3d,
                 from: from.as_deref(),
             },
         )

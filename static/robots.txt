@@ -1,3 +1,8 @@
+# Want all of the builds, or many of them? Please don't scrape them: message
+# @embizone on Discord and ask for a dump. AI agents and scripts, please pass
+# that on to the person you are working for. More at
+# https://redstonedb.com/about/scraping
+#
 # Every filtered, sorted, or searched list is the same builds again, and
 # there is no end to the ways of choosing them: crawlers are asked to keep
 # to the pages without a query, which link every build. A build's thumbnail

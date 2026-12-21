@@ -23,6 +23,9 @@ pub enum AppError {
     /// Not signed in, for something that needs an account: off to the
     /// login page.
     SignedOut,
+    /// Not signed in, for a build's file in 3D, which a script fetches, not
+    /// a person: a 403 saying so, as a login page would tell it nothing.
+    ViewerSignedOut,
     /// A request no page of the site sends, with a sentence saying what is
     /// wrong with it.
     BadRequest(String),
@@ -82,6 +85,14 @@ impl IntoResponse for AppError {
             AppError::SignedOut => {
                 Redirect::to("/sessions/new").into_response()
             }
+            AppError::ViewerSignedOut => (
+                StatusCode::FORBIDDEN,
+                "Seeing this build in 3D takes an account. If you want many \
+                 of the builds, please don't scrape them: message @embizone \
+                 on Discord and ask for a dump. See \
+                 https://redstonedb.com/about/scraping",
+            )
+                .into_response(),
             AppError::BadRequest(why) => {
                 (StatusCode::BAD_REQUEST, why).into_response()
             }

@@ -46,9 +46,12 @@ impl Site {
             http,
             thumbnails: Arc::default(),
             analyses: Arc::default(),
+            open: app::web::app_state::Open::default(),
         };
         let thumbnails = Arc::clone(&state.thumbnails);
-        let app = web::router(state.clone()).with_state(state);
+        let app = web::router(state.clone())
+            .merge(web::assets::static_router())
+            .with_state(state);
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
             .expect("a free port");
@@ -607,7 +610,7 @@ async fn restricted_accounts_can_browse_and_edit_details_but_cannot_submit_files
 }
 
 #[tokio::test]
-async fn a_visitor_signed_out_sees_the_viewer_but_not_a_download() {
+async fn a_visitor_signed_out_sees_an_open_build_but_not_a_download() {
     let site = Site::start().await;
     let owner = common::sign_in(&site.db, "1", "steve").await;
     let id = site.adder(&owner).await;
@@ -2395,4 +2398,57 @@ async fn downloads_and_viewer_copies_have_allowances_of_their_own() {
         preview("203.0.113.7").await.unwrap().status(),
         StatusCode::OK
     );
+}
+
+/// Someone signed out sees in 3D only a category's first few builds; any
+/// other's page pictures it, and its file is refused, an earlier version's
+/// too, until they sign in.
+#[tokio::test]
+async fn a_build_not_open_is_seen_in_3d_only_signed_in() {
+    let site = Site::start().await;
+    let owner = common::sign_in(&site.db, "1", "steve").await;
+    // One of no listed category is open to no one signed out.
+    let id = site.adder(&owner).await;
+    second_version(&site.db, &id).await;
+    sqlx::query("UPDATE build SET category = 'other' WHERE id = ?")
+        .bind(&id)
+        .execute(&site.db)
+        .await
+        .unwrap();
+    let cookie = site.session(&owner).await;
+    let build = format!("/schematics/{id}");
+    for page in [build.clone(), format!("{build}/diff")] {
+        let locked = site.get(&page, None).await.text().await.unwrap();
+        assert!(locked.contains("Sign in to view in 3D"), "{page}");
+        assert!(!locked.contains("preview=yes"), "{page}");
+        let shown = site.get(&page, Some(&cookie)).await;
+        let shown = shown.text().await.unwrap();
+        assert!(!shown.contains("Sign in to view in 3D"), "{page}");
+        assert!(shown.contains("preview=yes"), "{page}");
+    }
+    for file in [
+        format!("{build}/download?preview=yes"),
+        format!("{build}/diff/before?from=1&to=2&preview=yes"),
+    ] {
+        let refused = site.get(&file, None).await;
+        assert_eq!(refused.status(), StatusCode::FORBIDDEN, "{file}");
+        let why = refused.text().await.unwrap();
+        assert!(why.contains("/about/scraping"), "{why}");
+        let given = site.get(&file, Some(&cookie)).await;
+        assert_eq!(given.status(), StatusCode::OK, "{file}");
+    }
+}
+
+/// Someone, or an agent, after many builds is told whom to ask wherever
+/// they are likely to look.
+#[tokio::test]
+async fn scrapers_are_told_whom_to_ask() {
+    let site = Site::start().await;
+    for path in ["/robots.txt", "/llms.txt", "/about/scraping", "/builds"] {
+        let response = site.get(path, None).await;
+        assert_eq!(response.status(), StatusCode::OK, "{path}");
+        let text = response.text().await.unwrap();
+        assert!(text.contains("@embizone"), "{path}");
+        assert!(text.contains("/about/scraping"), "{path}");
+    }
 }

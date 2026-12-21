@@ -272,7 +272,7 @@ fn has_tags(s: &Build, groups: &[String]) -> bool {
 /// category taking turns, and a build with no place last, those going
 /// most favourited, then most downloaded, first. Ties, and an empty sort,
 /// fall back to newest first.
-fn order(
+pub(super) fn order(
     shown: &mut [Build],
     sort: &Sort,
     places: &HashMap<String, screen::Place>,

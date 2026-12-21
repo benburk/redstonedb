@@ -8,6 +8,8 @@ use sqlx::SqlitePool;
 
 use crate::{external::discord, web::submit::analysis};
 
+pub use crate::web::browse::open::Open;
+
 /// Thumbnails rendered, as PNGs, by their file's SHA-256 and palette.
 pub type Thumbnails = Arc<Mutex<Drawn>>;
 
@@ -52,6 +54,8 @@ pub struct AppState {
     pub renderer: Arc<crate::thumbnail::Renderer>,
     /// Uploads being analyzed, and those analyzed lately.
     pub analyses: analysis::Analyses,
+    /// The builds someone signed out may see in 3D.
+    pub open: Open,
 }
 
 #[cfg(test)]
