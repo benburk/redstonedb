@@ -28,20 +28,22 @@ new SchematicRenderer(canvas, {}, {
           sides(manager);
         }
       } catch (error) {
-        status.hidden = false;
-        status.textContent = await why(canvas.dataset.src, error);
+        await fail(canvas.dataset.src, error);
       }
     },
   },
 });
 
-// Why `file` couldn't be loaded: what the site answered, as when the
-// account has seen as many builds as it may, or else `error`.
-async function why(file, error) {
+// Says why `file` couldn't be loaded: what the site answered, as when the
+// account has seen as many builds as it may, or else `error`. The canvas,
+// black with nothing drawn, is hidden so the words can be read.
+async function fail(file, error) {
   const answer = await fetch(file).catch(() => null);
-  return answer?.status === 429
-    ? answer.text()
+  status.textContent = answer?.status === 429
+    ? await answer.text()
     : `Could not load the schematic: ${error.message}`;
+  status.hidden = false;
+  canvas.style.visibility = "hidden";
 }
 
 // Flying's keys, Minecraft's but for sprint: Shift sinks, as in the game,
@@ -116,12 +118,13 @@ function sides(manager) {
         manager.worldMeshBuilder.invalidateCache();
         await manager.loadSchematicFromURL(files[side], side, { focused: false });
         shown = side;
+        status.hidden = true;
+        canvas.style.visibility = "";
         for (const other of buttons) {
           other.setAttribute("aria-pressed", String(other.dataset.side === side));
         }
       } catch (error) {
-        status.hidden = false;
-        status.textContent = await why(files[side], error);
+        await fail(files[side], error);
       } finally {
         for (const other of buttons) other.disabled = false;
       }
