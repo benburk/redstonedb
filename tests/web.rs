@@ -47,6 +47,7 @@ impl Site {
             thumbnails: Arc::default(),
             analyses: Arc::default(),
             open: app::web::app_state::Open::default(),
+            turns: app::web::app_state::Turns::default(),
         };
         let thumbnails = Arc::clone(&state.thumbnails);
         let app = web::router(state.clone())
@@ -2457,4 +2458,193 @@ async fn scrapers_are_told_whom_to_ask() {
         assert!(text.contains("@embizone"), "{path}");
         assert!(text.contains("/about/scraping"), "{path}");
     }
+}
+
+/// Gives `user` `count` builds as downloaded or seen `ago`, such as
+/// `-1 hour`, each a copy of build `like`, uploaded by no one.
+async fn taken(
+    db: &SqlitePool,
+    user: &User,
+    like: &str,
+    table: &str,
+    count: usize,
+    ago: &str,
+) {
+    let columns: Vec<String> = sqlx::query_scalar(
+        "SELECT name FROM pragma_table_xinfo('build')
+         WHERE hidden = 0 AND name NOT IN ('id', 'uploaded_by')",
+    )
+    .fetch_all(db)
+    .await
+    .unwrap();
+    let columns = columns.join(", ");
+    for _ in 0..count {
+        let id = Uuid::new_v4().simple().to_string();
+        sqlx::query(&format!(
+            "INSERT INTO build (id, {columns})
+             SELECT ?, {columns} FROM build WHERE id = ?"
+        ))
+        .bind(&id)
+        .bind(like)
+        .execute(db)
+        .await
+        .unwrap();
+        let versions: Vec<String> = sqlx::query_scalar(
+            "SELECT name FROM pragma_table_xinfo('build_version')
+             WHERE hidden = 0 AND name <> 'build_id'",
+        )
+        .fetch_all(db)
+        .await
+        .unwrap();
+        let versions = versions.join(", ");
+        sqlx::query(&format!(
+            "INSERT INTO build_version (build_id, {versions})
+             SELECT ?, {versions} FROM build_version WHERE build_id = ?"
+        ))
+        .bind(&id)
+        .bind(like)
+        .execute(db)
+        .await
+        .unwrap();
+        let (extra, values) = if table == "download" {
+            (", version, kind", ", 1, 'file'")
+        } else {
+            ("", "")
+        };
+        sqlx::query(&format!(
+            "INSERT INTO {table} (build_id, user_id, at{extra})
+             VALUES (?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?){values})"
+        ))
+        .bind(&id)
+        .bind(user.id)
+        .bind(ago)
+        .execute(db)
+        .await
+        .unwrap();
+    }
+}
+
+async fn alerts(db: &SqlitePool) -> i64 {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM moderation_notice WHERE kind = 'many_builds'",
+    )
+    .fetch_one(db)
+    .await
+    .unwrap()
+}
+
+/// An account takes so many different builds a day, then is told why and
+/// whom to ask; taking one again costs nothing, admins hear of it once,
+/// and an admin can raise it to a mod's.
+#[tokio::test]
+async fn an_account_downloads_so_many_different_builds_a_day() {
+    let site = Site::start().await;
+    let owner = common::sign_in(&site.db, "1", "steve").await;
+    let admin = common::sign_in(&site.db, "2", "admin").await;
+    User::set_role(&site.db, admin.id, Role::Admin)
+        .await
+        .unwrap();
+    let alex = common::sign_in(&site.db, "3", "alex").await;
+    let cookie = site.session(&alex).await;
+    let id = site.adder(&owner).await;
+    let file = format!("/schematics/{id}/download");
+
+    taken(&site.db, &alex, &id, "download", 49, "-1 hour").await;
+    assert_eq!(alerts(&site.db).await, 0);
+    for _ in 0..2 {
+        let given = site.get(&file, Some(&cookie)).await;
+        assert_eq!(given.status(), StatusCode::OK);
+    }
+    assert_eq!(alerts(&site.db).await, 1);
+    let admins = site.session(&admin).await;
+    let inbox = site.get("/notices", Some(&admins)).await;
+    let inbox = inbox.text().await.unwrap();
+    assert!(inbox.contains("downloaded 50 different builds"), "{inbox}");
+    assert!(inbox.contains("/users/alex"), "{inbox}");
+
+    let spare = common::sign_in(&site.db, "4", "spare").await;
+    taken(&site.db, &spare, &id, "download", 1, "-1 hour").await;
+    let new: String =
+        sqlx::query_scalar("SELECT build_id FROM download WHERE user_id = ?")
+            .bind(spare.id)
+            .fetch_one(&site.db)
+            .await
+            .unwrap();
+    let new = format!("/schematics/{new}/download");
+    let refused = site.get(&new, Some(&cookie)).await;
+    assert_eq!(refused.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert!(refused.headers().contains_key(header::RETRY_AFTER));
+    let page = refused.text().await.unwrap();
+    assert!(page.contains("50 different builds a day"), "{page}");
+    assert!(page.contains("@embizone"), "{page}");
+
+    User::set_higher_limits(&site.db, alex.id, true)
+        .await
+        .unwrap();
+    let given = site.get(&new, Some(&cookie)).await;
+    assert_eq!(given.status(), StatusCode::OK);
+}
+
+/// Seeing builds in 3D has a quota of its own, less for an account Discord
+/// made lately, though not for the account's own uploads.
+#[tokio::test]
+async fn an_account_sees_so_many_different_builds_in_3d_a_day() {
+    let site = Site::start().await;
+    let owner = common::sign_in(&site.db, "1", "steve").await;
+    let id = site.adder(&owner).await;
+    let made = time::OffsetDateTime::now_utc().unix_timestamp() - 60 * 60;
+    let snowflake = (made * 1000 - 1_420_070_400_000) << 22;
+    let new = common::sign_in(&site.db, &snowflake.to_string(), "new").await;
+    let old = common::sign_in(&site.db, "2", "old").await;
+    let file = format!("/schematics/{id}/download?preview=yes");
+    for (user, status) in [
+        (&new, StatusCode::TOO_MANY_REQUESTS),
+        (&old, StatusCode::OK),
+        (&owner, StatusCode::OK),
+    ] {
+        let count = if user.id == owner.id { 60 } else { 20 };
+        taken(&site.db, user, &id, "build_view", count, "-1 hour").await;
+        let cookie = site.session(user).await;
+        let answer = site.get(&file, Some(&cookie)).await;
+        assert_eq!(answer.status(), status, "{}", user.username);
+        if status == StatusCode::TOO_MANY_REQUESTS {
+            let why = answer.text().await.unwrap();
+            assert!(why.starts_with("Your account can see in 3D"), "{why}");
+        }
+    }
+}
+
+/// Downloads started together are counted one by one.
+#[tokio::test]
+async fn downloads_at_once_do_not_pass_the_quota() {
+    let site = Site::start().await;
+    let owner = common::sign_in(&site.db, "1", "steve").await;
+    let alex = common::sign_in(&site.db, "2", "alex").await;
+    let spare = common::sign_in(&site.db, "3", "spare").await;
+    let id = site.adder(&owner).await;
+    taken(&site.db, &alex, &id, "download", 45, "-1 hour").await;
+    taken(&site.db, &spare, &id, "download", 12, "-1 hour").await;
+    let ids: Vec<String> =
+        sqlx::query_scalar("SELECT build_id FROM download WHERE user_id = ?")
+            .bind(spare.id)
+            .fetch_all(&site.db)
+            .await
+            .unwrap();
+    let cookie = site.session(&alex).await;
+    let site = Arc::new(site);
+    let asks: Vec<_> = ids
+        .into_iter()
+        .map(|id| {
+            let (site, cookie) = (Arc::clone(&site), cookie.clone());
+            tokio::spawn(async move {
+                let file = format!("/schematics/{id}/download");
+                site.get(&file, Some(&cookie)).await.status()
+            })
+        })
+        .collect();
+    let mut given = 0;
+    for ask in asks {
+        given += usize::from(ask.await.unwrap() == StatusCode::OK);
+    }
+    assert_eq!(given, 5);
 }

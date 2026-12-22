@@ -55,6 +55,8 @@ pub struct User {
     /// The reason staff restricted this account from uploading, if active.
     pub upload_restriction: Option<String>,
     pub unread_notices: bool,
+    /// Whether an admin gave the account a mod's limits on taking builds.
+    pub higher_limits: bool,
     /// The in-game name the person gave, if any.
     pub minecraft_name: Option<String>,
     /// Whether an admin has confirmed the Minecraft name is the person's.
@@ -88,6 +90,12 @@ impl User {
     /// Staff manage upload restrictions for accounts below their role.
     pub fn may_restrict_uploads(&self, account: &User) -> bool {
         self.role > account.role && account.id != REDSTONEDB
+    }
+
+    /// Whether the account may take more builds, and faster, than most:
+    /// staff, and those an admin trusts to.
+    pub fn has_higher_limits(&self) -> bool {
+        self.higher_limits || self.role >= Role::Mod
     }
 
     /// Whether the account may edit any public build's details and tags.

@@ -367,9 +367,12 @@ pub async fn send(
         serde_urlencoded::from_bytes(&form).map_err(unread)?;
     let fields: PaletteFields =
         serde_urlencoded::from_bytes(&form).map_err(unread)?;
-    let sent = match Connected::of(&state.db, &user).await? {
-        Some(connected) => {
-            limit::files(user.id, 1)?;
+    limit::files(&user, 1)?;
+    // Held until it is logged.
+    let turn = state.turns.download(&state.db, &user, &[&id]).await?;
+    let sent = match (Connected::of(&state.db, &user).await?, &turn) {
+        (_, Err(spent)) => Err(spent.message()),
+        (Some(connected), Ok(_)) => {
             let theme =
                 crate::store::users::palette(&state.db, user.id).await?;
             let palette = asked.palette(fields, theme)?;
@@ -390,7 +393,7 @@ pub async fn send(
             }
             saved
         }
-        None => Err("Schemati not connected".to_owned()),
+        (None, Ok(_)) => Err("Schemati not connected".to_owned()),
     };
     Ok(if fixi {
         match sent {

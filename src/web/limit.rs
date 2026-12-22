@@ -11,15 +11,16 @@ use std::{
     time::{Duration, Instant},
 };
 
+use crate::{
+    account::User,
+    web::{error::AppError, extractors::client_ip::ClientIp},
+};
 use axum::{
     extract::{FromRequestParts, MatchedPath, Request},
     http::{StatusCode, header},
     middleware::Next,
     response::{IntoResponse, Response},
 };
-use uuid::Uuid;
-
-use crate::web::{error::AppError, extractors::client_ip::ClientIp};
 
 /// More keys than this, and those whose buckets have refilled are
 /// forgotten.
@@ -55,6 +56,18 @@ static FILES: Limiter = Limiter::new(Rate {
 static VIEWS: Limiter = Limiter::new(Rate {
     burst: 100.0,
     every: Duration::from_mins(5),
+});
+
+/// As [`FILES`], for an account with higher limits.
+static MORE_FILES: Limiter = Limiter::new(Rate {
+    burst: 200.0,
+    every: Duration::from_secs(30),
+});
+
+/// As [`VIEWS`], for an account with higher limits.
+static MORE_VIEWS: Limiter = Limiter::new(Rate {
+    burst: 300.0,
+    every: Duration::from_mins(1),
 });
 
 /// The viewer's copies for someone signed out, of the few builds open to
@@ -156,10 +169,15 @@ fn network(ip: &str) -> String {
 
 /// Takes `files` build files from `account`'s allowance, or refuses them
 /// with a 429.
-pub(crate) fn files(account: Uuid, files: usize) -> Result<(), AppError> {
+pub(crate) fn files(account: &User, files: usize) -> Result<(), AppError> {
+    let limiter = if account.has_higher_limits() {
+        &MORE_FILES
+    } else {
+        &FILES
+    };
     #[allow(clippy::cast_precision_loss)]
-    FILES
-        .take(&account.to_string(), files as f64)
+    limiter
+        .take(&account.id.to_string(), files as f64)
         .map_err(AppError::TooManyRequests)
 }
 
@@ -168,11 +186,16 @@ pub(crate) fn files(account: Uuid, files: usize) -> Result<(), AppError> {
 /// A request with neither, which came another way than through the proxy,
 /// isn't limited.
 pub(crate) fn preview(
-    account: Option<Uuid>,
+    account: Option<&User>,
     ip: Option<&str>,
 ) -> Result<(), AppError> {
     match (account, ip) {
-        (Some(account), _) => VIEWS.take(&account.to_string(), 1.0),
+        (Some(account), _) => if account.has_higher_limits() {
+            &MORE_VIEWS
+        } else {
+            &VIEWS
+        }
+        .take(&account.id.to_string(), 1.0),
         (None, Some(ip)) => OPEN_VIEWS.take(&network(ip), 1.0),
         (None, None) => Ok(()),
     }

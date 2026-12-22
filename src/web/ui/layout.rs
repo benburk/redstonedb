@@ -6,6 +6,7 @@ use maud::{DOCTYPE, Markup, PreEscaped, html};
 use crate::{
     APP_NAME, SITE_URL,
     account::User,
+    store::quota::Spent,
     web::{
         assets::{APP_JS, CSS, FIXI_JS, SIDEBAR_JS, THEME_JS},
         href,
@@ -280,6 +281,23 @@ pub fn not_found(viewer: Option<&User>) -> Markup {
                     "Nothing is here. The build or person may have been removed, or the address mistyped."
                 }
                 p { a href="/" { "See every build" } }
+            }
+        },
+    )
+}
+
+/// The page for a download past the account's quota.
+pub fn quota_spent(viewer: Option<&User>, spent: Spent) -> Markup {
+    base(
+        viewer,
+        "Download limit reached",
+        "",
+        &html! {
+            div class="max-w-prose leading-prose" {
+                h1 class={ (PAGE_TITLE) " mb-4" } { "Download limit reached" }
+                p class="mb-4" { (spent.message()) }
+                p class="mb-4" { "Builds you downloaded in the last 30 days, and your own uploads, don't count again." }
+                p { a href="/about/scraping" { "About data dumps" } }
             }
         },
     )

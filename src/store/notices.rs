@@ -20,6 +20,8 @@ pub struct Notice {
     pub reason: Option<String>,
     pub at: String,
     pub unread: bool,
+    /// The account a notice to admins is about, by its username.
+    pub about: Option<String>,
 }
 
 pub async fn inbox(
@@ -32,7 +34,9 @@ pub async fn inbox(
         "SELECT id, kind, build_id, build_title, visibility, reason, at, unread,
                 EXISTS(SELECT 1 FROM build b
                        WHERE b.id = moderation_notice.build_id
-                       AND b.deleted_at IS NULL AND b.uploaded_by = moderation_notice.recipient_id) AS available
+                       AND b.deleted_at IS NULL AND b.uploaded_by = moderation_notice.recipient_id) AS available,
+                CASE kind WHEN 'many_builds' THEN
+                    (SELECT username FROM user WHERE id = actor_id) END AS about
          FROM moderation_notice
          WHERE recipient_id = ? AND (? IS NULL OR id < ?)
          ORDER BY id DESC LIMIT ?",

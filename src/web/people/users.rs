@@ -137,6 +137,27 @@ pub async fn set_role(
 }
 
 #[derive(Deserialize)]
+pub struct Limits {
+    /// `yes` for a mod's limits; nothing, as an unticked box sends, for
+    /// everyone's.
+    #[serde(default)]
+    higher: String,
+}
+
+/// Gives an account a mod's limits on taking builds, or takes them back.
+pub async fn set_limits(
+    Path(username): Path<String>,
+    State(state): State<AppState>,
+    Admin(admin): Admin,
+    Fixi(fixi): Fixi,
+    Form(form): Form<Limits>,
+) -> Result<Response, AppError> {
+    let target = target(&state, &username).await?;
+    User::set_higher_limits(&state.db, target.id, form.higher == "yes").await?;
+    changed(&state, &admin, fixi, &username, "").await
+}
+
+#[derive(Deserialize)]
 #[serde(rename_all = "lowercase")]
 enum UploadAction {
     Restrict,

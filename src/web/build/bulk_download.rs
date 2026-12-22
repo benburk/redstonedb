@@ -36,9 +36,17 @@ pub(super) async fn download(
     let selected = selection(&form)?;
     let ids: Vec<_> = selected.iter().map(String::as_str).collect();
 
+    // Held until the downloads are logged, and asked for before the reading
+    // below, as it writes. A build not found is refused there, unlogged.
+    let _turn = state
+        .turns
+        .download(&state.db, &user, &ids)
+        .await?
+        .map_err(AppError::QuotaSpent)?;
+
     let mut tx = state.db.begin().await?;
     let found = viewable(&mut tx, &user, &ids).await?;
-    limit::files(user.id, ids.len())?;
+    limit::files(&user, ids.len())?;
     let (files, numbers) = files(&mut tx, found).await?;
     tx.commit().await?;
     let data = tokio::task::spawn_blocking(move || archive(files)).await??;

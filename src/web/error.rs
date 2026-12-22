@@ -1,10 +1,12 @@
 //! The one error type handlers answer with.
 
 use axum::{
-    http::StatusCode,
+    http::{StatusCode, header},
     response::{IntoResponse, Redirect, Response},
 };
 use tracing::error;
+
+use crate::store::quota::{Spent, Way};
 
 /// Why a request got no ordinary answer. Handlers return it with `?`; a
 /// refusal a person can fix, such as a bad form field, is no error here but
@@ -32,9 +34,12 @@ pub enum AppError {
     /// Past an allowance of [`crate::web::limit`], with how long until
     /// there is room again.
     TooManyRequests(std::time::Duration),
+    /// Past the account's quota of builds: a page for a download, which a
+    /// person clicked, and the sentences alone for the 3D viewer to show.
+    QuotaSpent(Spent),
 }
 
-/// Which page a 404 or 403 answer still needs. The page shows the header
+/// Which page a 404, 403, or 429 answer still needs. The page shows the header
 /// for whoever is viewing it, which only the request can say, so
 /// `web::error_pages` fills it in.
 #[derive(Clone, Copy)]
@@ -42,6 +47,7 @@ pub enum ErrorPage {
     NotFound,
     Forbidden,
     UploadRestricted,
+    QuotaSpent(Spent),
 }
 
 impl<E: Into<anyhow::Error>> From<E> for AppError {
@@ -95,6 +101,24 @@ impl IntoResponse for AppError {
                 .into_response(),
             AppError::BadRequest(why) => {
                 (StatusCode::BAD_REQUEST, why).into_response()
+            }
+            AppError::QuotaSpent(spent) => {
+                let mut response = match spent.way {
+                    Way::Download => page(
+                        StatusCode::TOO_MANY_REQUESTS,
+                        ErrorPage::QuotaSpent(spent),
+                    ),
+                    Way::View => {
+                        (StatusCode::TOO_MANY_REQUESTS, spent.message())
+                            .into_response()
+                    }
+                };
+                if let Some(wait) = spent.wait {
+                    response
+                        .headers_mut()
+                        .insert(header::RETRY_AFTER, wait.as_secs().into());
+                }
+                response
             }
             AppError::TooManyRequests(wait) => super::limit::too_many(wait),
         }
