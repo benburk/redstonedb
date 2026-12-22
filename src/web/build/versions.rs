@@ -33,7 +33,7 @@ use crate::{
             client_ip::ClientIp,
             session::{Moderator, SignedIn, Uploader},
         },
-        href, limit,
+        href, limit, quota,
     },
 };
 
@@ -51,7 +51,12 @@ pub async fn download(
     let data = versions::data(&state.db, &id, number)
         .await?
         .ok_or(AppError::NotFound)?;
-    limit::files(user.id, 1)?;
+    limit::files(&user, 1)?;
+    let _turn = state
+        .turns
+        .download(&state.db, &user, &[&id])
+        .await?
+        .map_err(AppError::QuotaSpent)?;
     let data = if s.file.bedrock {
         data
     } else {
@@ -307,9 +312,9 @@ pub async fn diff_file(
     }
     match &viewer {
         _ if preview => {
-            limit::preview(viewer.as_ref().map(|u| u.id), ip.as_deref())?;
+            limit::preview(viewer.as_ref(), ip.as_deref())?;
         }
-        Some(user) if method == Method::GET => limit::files(user.id, 1)?,
+        Some(user) if method == Method::GET => limit::files(user, 1)?,
         _ => {}
     }
     let s = builds::get_viewable(db, &id, viewer.as_ref())
@@ -318,6 +323,18 @@ pub async fn diff_file(
     if preview && !state.open.shows(db, viewer.as_ref(), &s).await? {
         return Err(AppError::ViewerSignedOut);
     }
+    // Held until the download is logged.
+    let _turn = match &viewer {
+        _ if preview => {
+            quota::view(db, viewer.as_ref(), &id).await?;
+            None
+        }
+        Some(user) if method == Method::GET => {
+            let turn = state.turns.download(db, user, &[&id]).await?;
+            Some(turn.map_err(AppError::QuotaSpent)?)
+        }
+        _ => None,
+    };
     let versions = versions::list(db, &id).await?;
     let (from, to) = between.pick(&versions).ok_or(AppError::NotFound)?;
     let (old, new) = files(db, &id, from, to).await?;

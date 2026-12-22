@@ -33,7 +33,7 @@ pub(super) fn page(viewer: Option<&User>) -> Markup {
                         ", at most one request every 2 seconds."
                     }
                     li { "Downloading a build takes an account, and so does seeing most builds in 3D. Please don't work around either." }
-                    li { "Downloads are limited. A 429 answer says in Retry-After how many seconds to wait." }
+                    li { "An account can download up to 50 different builds a day and 100 a month, and see up to 60 a day and 250 a month in 3D; a new Discord account gets 20 a day. A 429 answer says in Retry-After how many seconds to wait. Please don't use more accounts to get round this." }
                 }
             }
         },

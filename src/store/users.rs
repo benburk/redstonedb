@@ -21,6 +21,7 @@ struct Row {
     upload_restriction: Option<String>,
     #[sqlx(default)]
     unread_notices: bool,
+    higher_limits: bool,
     minecraft_name: Option<String>,
     minecraft_verified: bool,
     minecraft_uuid: Option<String>,
@@ -38,6 +39,7 @@ impl From<Row> for User {
             role: Role::parse(&row.role).unwrap_or(Role::User),
             upload_restriction: row.upload_restriction,
             unread_notices: row.unread_notices,
+            higher_limits: row.higher_limits,
             minecraft_name: row.minecraft_name,
             minecraft_verified: row.minecraft_verified,
             minecraft_uuid: row.minecraft_uuid,
@@ -54,7 +56,7 @@ impl User {
         let row = sqlx::query_as::<_, Row>(
             "SELECT id, discord_id, username, display_name,
                 avatar, role, minecraft_name, minecraft_verified, minecraft_uuid,
-                created_at, upload_restriction,
+                created_at, upload_restriction, higher_limits,
                 EXISTS (SELECT 1 FROM moderation_notice
                         WHERE recipient_id = user.id AND unread) AS unread_notices
              FROM user WHERE id = ?",
@@ -72,7 +74,7 @@ impl User {
         let row = sqlx::query_as::<_, Row>(
             "SELECT id, discord_id, username, display_name,
                 avatar, role, minecraft_name, minecraft_verified, minecraft_uuid,
-                created_at, upload_restriction,
+                created_at, upload_restriction, higher_limits,
                 EXISTS (SELECT 1 FROM moderation_notice
                         WHERE recipient_id = user.id AND unread) AS unread_notices
              FROM user WHERE username = ?",
@@ -90,7 +92,7 @@ impl User {
         let rows = sqlx::query_as::<_, Row>(
             "SELECT id, discord_id, username, display_name,
                 avatar, role, minecraft_name, minecraft_verified, minecraft_uuid,
-                created_at, upload_restriction
+                created_at, upload_restriction, higher_limits
              FROM user WHERE id <> ?
              ORDER BY role = 'user', role = 'mod', username",
         )
@@ -136,7 +138,7 @@ impl User {
         let row = sqlx::query_as::<_, Row>(
             "SELECT id, discord_id, username, display_name,
                 avatar, role, minecraft_name, minecraft_verified, minecraft_uuid,
-                created_at, upload_restriction
+                created_at, upload_restriction, higher_limits
              FROM user WHERE discord_id = ?",
         )
         .bind(&profile.id)
@@ -215,6 +217,21 @@ impl User {
     ) -> Result<(), sqlx::Error> {
         let role = role.as_str();
         sqlx::query!("UPDATE user SET role = ? WHERE id = ?", role, id)
+            .execute(db)
+            .await?;
+        Ok(())
+    }
+
+    /// Gives the account a mod's limits on taking builds, or takes them
+    /// back.
+    pub async fn set_higher_limits<'e, E: SqliteExecutor<'e>>(
+        db: E,
+        id: Uuid,
+        higher: bool,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query("UPDATE user SET higher_limits = ? WHERE id = ?")
+            .bind(higher)
+            .bind(id)
             .execute(db)
             .await?;
         Ok(())

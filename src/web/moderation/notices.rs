@@ -129,6 +129,7 @@ fn row(notice: &Notice) -> Markup {
         "release" => format!("You can change the visibility of {title} again."),
         "restrict_uploads" => "Staff restricted your upload access.".to_owned(),
         "restore_uploads" => "Staff restored your upload access.".to_owned(),
+        "many_builds" => "An account is taking many builds.".to_owned(),
         _ => "Moderation notice".to_owned(),
     };
     html! {
@@ -141,6 +142,9 @@ fn row(notice: &Notice) -> Markup {
             }
             div class="flex flex-wrap gap-x-3 text-meta text-muted" {
                 time datetime=(notice.at) { (notice.at.replace('T', " ").replace('Z', " UTC")) }
+                @if let Some(username) = &notice.about {
+                    a href=(crate::web::href::user(username)) { "View account" }
+                }
                 @if let Some(id) = &notice.build_id {
                     @if notice.available {
                         a href=(crate::web::href::build(id)) { "View build" }

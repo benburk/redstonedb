@@ -34,6 +34,7 @@ mod leaderboard;
 mod limit;
 mod moderation;
 mod people;
+mod quota;
 mod reports;
 mod schemati;
 mod submit;
@@ -99,8 +100,15 @@ async fn error_pages(
         ErrorPage::UploadRestricted => {
             submit::upload_view::restricted(viewer.as_ref())
         }
+        ErrorPage::QuotaSpent(spent) => {
+            ui::layout::quota_spent(viewer.as_ref(), spent)
+        }
     };
-    (response.status(), body).into_response()
+    let retry_after = response
+        .headers()
+        .get(header::RETRY_AFTER)
+        .map(|wait| [(header::RETRY_AFTER, wait.clone())]);
+    (response.status(), retry_after, body).into_response()
 }
 
 async fn fallback() -> AppError {

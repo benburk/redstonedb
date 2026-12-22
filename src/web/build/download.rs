@@ -23,7 +23,7 @@ use crate::{
     web::{
         self, account::settings::PaletteFields, app_state::AppState,
         build::detail::visibility_headers, error::AppError,
-        extractors::client_ip::ClientIp, limit,
+        extractors::client_ip::ClientIp, limit, quota,
     },
 };
 
@@ -163,13 +163,20 @@ pub async fn download(
         return Err(AppError::ViewerSignedOut);
     }
     let counted = !preview && method == Method::GET;
-    match &viewer {
+    // Held until the download is logged.
+    let _turn = match &viewer {
         _ if preview => {
-            limit::preview(viewer.as_ref().map(|u| u.id), ip.as_deref())?;
+            limit::preview(viewer.as_ref(), ip.as_deref())?;
+            quota::view(&state.db, viewer.as_ref(), &id).await?;
+            None
         }
-        Some(user) if counted => limit::files(user.id, 1)?,
-        _ => {}
-    }
+        Some(user) if counted => {
+            limit::files(user, 1)?;
+            let turn = state.turns.download(&state.db, user, &[&id]).await?;
+            Some(turn.map_err(AppError::QuotaSpent)?)
+        }
+        _ => None,
+    };
     let theme = match &viewer {
         Some(user) => crate::store::users::palette(&state.db, user.id).await?,
         None => None,

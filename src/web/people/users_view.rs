@@ -53,7 +53,7 @@ pub fn users(admin: &User, users: &[User], message: &str) -> Markup {
         &html! {
             (page_header(
                 "Users",
-                "Mods edit and delete any build, as uploaders do their own, and make new tags; admins also set roles and restore deleted builds. A confirmed Minecraft name lets its account edit builds crediting it, so confirm only names you know are theirs.",
+                "Mods edit and delete any build, as uploaders do their own, and make new tags; admins also set roles and restore deleted builds. A confirmed Minecraft name lets its account edit builds crediting it, so confirm only names you know are theirs. Mods, and users given higher limits, can download and see in 3D more builds a day.",
                 message,
             ))
             // Each control in its own column, of a fixed width so a name
@@ -120,6 +120,20 @@ pub fn user_row(admin: &User, user: &User) -> Markup {
                             }
                         }
                         noscript { button type="submit" class="btn btn-quiet min-h-9" { "Set" } }
+                    }
+                    // Staff have them by their role.
+                    @if user.role == Role::User {
+                        @let action = format!("/users/{}/limits", user.username);
+                        form action=(action) method="post"
+                            fx-action=(action) fx-method="post" fx-target=(target) fx-trigger="change"
+                            class="mt-1 flex items-center gap-2" {
+                            label class="flex items-center gap-1.5 text-meta text-muted" {
+                                input type="checkbox" name="higher" value="yes" checked[user.higher_limits]
+                                    aria-label={ "Higher limits for " (user.name()) } class="size-4 appearance-auto";
+                                "Higher limits"
+                            }
+                            noscript { button type="submit" class="btn btn-quiet min-h-9" { "Set" } }
+                        }
                     }
                 }
             }
