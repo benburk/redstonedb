@@ -150,7 +150,7 @@ fn viewer_canvas(file: &str, before: Option<&str>) -> Markup {
         div class="relative h-[60vh] overflow-hidden rounded-overlay border border-line bg-sidebar desktop:h-[calc(100vh-12rem)]" {
             canvas id="viewer" data-src=(file) data-before=[before] aria-label="3D view of the schematic" tabindex="-1"
                 class="absolute inset-0 size-full" {}
-            p id="viewer-status" role="status" class="absolute inset-0 flex items-center justify-center text-muted" {
+            p id="viewer-status" role="status" class="absolute inset-0 flex items-center justify-center p-6 text-center text-muted" {
                 "Loading viewer…"
             }
             // Over the renderer's own fly overlay, which covers the canvas
