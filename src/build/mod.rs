@@ -7,6 +7,8 @@ mod credits;
 mod details;
 mod entry;
 mod file;
+#[cfg(test)]
+pub(crate) mod fixtures;
 mod name;
 mod prepared;
 mod specs;

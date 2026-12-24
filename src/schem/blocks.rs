@@ -3,7 +3,7 @@
 //! such as `minecraft:lever[face=wall,facing=south,powered=false]`, read
 //! and changed a property at a time.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use anyhow::{Context, Result, bail};
 use fastnbt::Value;
@@ -262,6 +262,17 @@ impl Blocks {
             })
         })
         .collect()
+    }
+
+    /// The levers saved on.
+    pub fn levers_on(&self) -> BTreeSet<Pos> {
+        self.iter()
+            .filter(|(_, state)| {
+                short(state) == "lever"
+                    && property(state, "powered") == Some("true")
+            })
+            .map(|(pos, _)| pos)
+            .collect()
     }
 
     /// Each sign's text, by the block the sign is attached to.

@@ -194,15 +194,41 @@ fn block_fields(
 }
 
 impl Nbt {
-    /// A barrel's block entity at `pos` holding redstone dust in `stacks`,
-    /// laid out as this file lays them out: version 3 nests its fields in
-    /// `Data`, and since 1.20.5 an item's count is an int `count`.
-    pub fn barrel_entity(&self, pos: Pos, stacks: &[u32]) -> Value {
-        let int = |key: &str| match self.body.get(key) {
+    /// The number in the field `key` of its body, 0 when it has none.
+    fn int(&self, key: &str) -> i32 {
+        match self.body.get(key) {
             Some(Value::Int(n)) => *n,
             _ => 0,
-        };
-        let modern_items = int("DataVersion") >= 3837;
+        }
+    }
+
+    /// The block entity `id` at `pos` with `fields`, laid out as this file
+    /// lays them out: version 3 nests its fields in `Data`.
+    fn entity(
+        &self,
+        id: &str,
+        pos: Pos,
+        fields: HashMap<String, Value>,
+    ) -> Value {
+        let mut entity = HashMap::from([
+            ("Id".to_owned(), Value::String(id.to_owned())),
+            (
+                "Pos".to_owned(),
+                Value::IntArray(IntArray::new(pos.to_vec())),
+            ),
+        ]);
+        if self.int("Version") >= 3 {
+            entity.insert("Data".to_owned(), Value::Compound(fields));
+        } else {
+            entity.extend(fields);
+        }
+        Value::Compound(entity)
+    }
+
+    /// A barrel's block entity at `pos` holding redstone dust in `stacks`,
+    /// see [`Nbt::entity`]; since 1.20.5 an item's count is an int `count`.
+    pub fn barrel_entity(&self, pos: Pos, stacks: &[u32]) -> Value {
+        let modern_items = self.int("DataVersion") >= 3837;
         let items = stacks
             .iter()
             .zip(0i8..)
@@ -227,22 +253,7 @@ impl Nbt {
             })
             .collect();
         let fields = HashMap::from([("Items".to_owned(), Value::List(items))]);
-        let mut entity = HashMap::from([
-            (
-                "Id".to_owned(),
-                Value::String("minecraft:barrel".to_owned()),
-            ),
-            (
-                "Pos".to_owned(),
-                Value::IntArray(IntArray::new(pos.to_vec())),
-            ),
-        ]);
-        if int("Version") >= 3 {
-            entity.insert("Data".to_owned(), Value::Compound(fields));
-        } else {
-            entity.extend(fields);
-        }
-        Value::Compound(entity)
+        self.entity("minecraft:barrel", pos, fields)
     }
 
     /// A sign's block entity at `pos`, its front reading `lines`, at most
@@ -250,11 +261,7 @@ impl Nbt {
     /// sign's lines are in `front_text`, before it in `Text1` to `Text4`,
     /// and each is JSON until 1.21.5, a plain string since.
     pub fn sign_entity(&self, pos: Pos, lines: &[String]) -> Value {
-        let int = |key: &str| match self.body.get(key) {
-            Some(Value::Int(n)) => *n,
-            _ => 0,
-        };
-        let version = int("DataVersion");
+        let version = self.int("DataVersion");
         let text = |line: &str| {
             Value::String(if version >= 4325 {
                 line.to_owned()
@@ -278,19 +285,7 @@ impl Nbt {
                 .zip(lines)
                 .collect()
         };
-        let mut entity = HashMap::from([
-            ("Id".to_owned(), Value::String("minecraft:sign".to_owned())),
-            (
-                "Pos".to_owned(),
-                Value::IntArray(IntArray::new(pos.to_vec())),
-            ),
-        ]);
-        if int("Version") >= 3 {
-            entity.insert("Data".to_owned(), Value::Compound(fields));
-        } else {
-            entity.extend(fields);
-        }
-        Value::Compound(entity)
+        self.entity("minecraft:sign", pos, fields)
     }
 
     /// Removes and returns the block entities, such as signs.

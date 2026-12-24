@@ -91,14 +91,7 @@ fn data_levers_off(blocks: &Blocks) -> Result<Option<Blocks>> {
         .filter_map(|bit| Some(schem::step(bit.pos, bit.entry?)))
         .filter(|&pos| schem::short(blocks.get(pos)) == "lever")
         .collect();
-    let on: BTreeSet<Pos> = blocks
-        .iter()
-        .filter(|(_, state)| {
-            schem::short(state) == "lever"
-                && schem::property(state, "powered") == Some("true")
-        })
-        .map(|(pos, _)| pos)
-        .collect();
+    let on = blocks.levers_on();
     if on.is_disjoint(&data_levers) {
         return Ok(None);
     }
@@ -241,18 +234,6 @@ fn changed(
         .map(Some)
 }
 
-/// The levers of `blocks` saved on.
-fn levers_on(blocks: &Blocks) -> BTreeSet<Pos> {
-    blocks
-        .iter()
-        .filter(|(_, state)| {
-            schem::short(state) == "lever"
-                && schem::property(state, "powered") == Some("true")
-        })
-        .map(|(pos, _)| pos)
-        .collect()
-}
-
 /// `blocks` at rest, as `//update` would leave them in the game: every
 /// lever as it was saved, and every other component as those levers leave
 /// it, whatever power it was saved with, as a file changed by hand may
@@ -261,7 +242,7 @@ fn levers_on(blocks: &Blocks) -> BTreeSet<Pos> {
 /// a build that holds state is shown, compared, and tested from empty.
 /// `None` when they lie so already.
 pub fn rested(blocks: &Blocks, empty: bool) -> Result<Option<Blocks>> {
-    let on = levers_on(blocks);
+    let on = blocks.levers_on();
     let found = if empty {
         crate::simulate::settled_empty(blocks, &on)?
     } else {
@@ -571,7 +552,7 @@ mod tests {
         // Blocks made from a grid have no file to write back, so the test
         // puts what settling finds in place itself.
         let saved = Blocks::from_grid([4, 2, 3], &states);
-        let on = levers_on(&saved);
+        let on = saved.levers_on();
         let (found, _) = crate::simulate::settled_empty(&saved, &on).unwrap();
         states.extend(found);
         let rested = Blocks::from_grid([4, 2, 3], &states);

@@ -6,9 +6,6 @@ use crate::{
 
 fn cla() -> Build {
     Build {
-        id: String::new(),
-        category: "adder".to_owned(),
-        name: None,
         specs: Specs {
             width: Some(8),
             orientation: Orientation::Horizontal,
@@ -23,29 +20,13 @@ fn cla() -> Build {
             conventional: true,
             ..File::default()
         },
-        entry: Entry {
-            visibility: crate::build::Visibility::Public,
-            ..Entry::default()
-        },
-        stacking: Vec::new(),
-        widened: Vec::new(),
-        stacked_from: None,
-        credits: Credits {
-            authors: vec!["embizone".to_owned()],
-            ..Credits::default()
-        },
         built_on: Some("2014-09-06".to_owned()),
-        flags: Vec::new(),
-        description: None,
-        unverified: None,
-        status: Status::default(),
-        operands: Operands::Split,
-        unaligned: false,
         tags: vec![Tag {
             name: "alpha".to_owned(),
             token: None,
             kind: tag::Kind::Restriction,
         }],
+        ..fixtures::schematic("adder", Orientation::Horizontal, &[])
     }
 }
 

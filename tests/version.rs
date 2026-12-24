@@ -7,16 +7,8 @@ mod common;
 use app::{
     compare::blocks::{compare, warnings},
     schem::{self, Blocks},
-    standard::standardize,
 };
-
-/// A fixture as the site stores it.
-fn stored(name: &str) -> Vec<u8> {
-    let tidied =
-        standardize::tidy(&common::fixture(name)).expect("fixture tidies");
-    app::recognize::colours::with_colour_roles(&tidied)
-        .expect("fixture carries its roles")
-}
+use common::stored;
 
 /// `data` with the block at `pos` replaced by `state`.
 fn edited(data: &[u8], pos: [i32; 3], state: &str) -> Vec<u8> {

@@ -2,11 +2,13 @@
 //! line that adds or subtracts it, or picks between adding and
 //! subtracting 1.
 
-use crate::simulate::Rule;
 use anyhow::Result;
 
 use crate::{
-    category::{self, Test, test::BySpec},
+    category::{
+        self, Test,
+        test::{BySpec, operand_and_control},
+    },
     interface::{self, Interface},
     simulate::{
         Counts, Reading, Value,
@@ -124,19 +126,7 @@ pub(super) fn changes(line: Option<&str>) -> Vec<Change> {
 /// What an incrementer's test drives and reads: A and its control line, if
 /// any; its output buses, then any status line, such as a carry out.
 fn incrementer_bench(interface: &Interface) -> Result<Bench> {
-    let control = |i: &usize| interface.inputs[*i].control();
-    let (lines, operands): (Vec<usize>, Vec<usize>) =
-        (0..interface.inputs.len()).partition(control);
-    let &[a] = operands.as_slice() else {
-        broken!("Operands: expected 1, found {}", operands.len());
-    };
-    if lines.len() > 1 {
-        broken!(
-            rule: Rule::TooManyControlLines;
-            "Control lines: expected at most 1, found {}",
-            lines.len()
-        );
-    }
+    let (a, line) = operand_and_control(interface)?;
     let status = |i: &usize| interface.outputs[*i].status();
     let (mut status_lines, mut outputs): (Vec<usize>, Vec<usize>) =
         (0..interface.outputs.len()).partition(status);
@@ -153,7 +143,7 @@ fn incrementer_bench(interface: &Interface) -> Result<Bench> {
         );
     }
     let mut inputs = vec![a];
-    inputs.extend(lines);
+    inputs.extend(line);
     Ok(Bench::new(inputs, outputs, "A"))
 }
 

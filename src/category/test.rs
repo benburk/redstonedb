@@ -12,8 +12,8 @@ use crate::{
     interface::{self, Interface},
     schem::Blocks,
     simulate::{
-        MAX_WIDTH, Reading, Report, Run, Stacker, Stacking, Step, Timing,
-        bench, budget, throughput,
+        MAX_WIDTH, Reading, Report, Rule, Run, Stacker, Stacking, Step, Timing,
+        bench, broken, budget, throughput,
     },
 };
 
@@ -224,6 +224,27 @@ pub(super) trait Runs: Sync + std::fmt::Debug {
         patterned: bool,
         cancel: &AtomicBool,
     ) -> Result<Timing>;
+}
+
+/// The one operand and the control line, if any, of a build that takes no
+/// other inputs, by their places among its inputs.
+pub(super) fn operand_and_control(
+    interface: &Interface,
+) -> Result<(usize, Option<usize>)> {
+    let control = |i: &usize| interface.inputs[*i].control();
+    let (lines, operands): (Vec<usize>, Vec<usize>) =
+        (0..interface.inputs.len()).partition(control);
+    let &[a] = operands.as_slice() else {
+        broken!("Operands: expected 1, found {}", operands.len());
+    };
+    if lines.len() > 1 {
+        broken!(
+            rule: Rule::TooManyControlLines;
+            "Control lines: expected at most 1, found {}",
+            lines.len()
+        );
+    }
+    Ok((a, lines.first().copied()))
 }
 
 /// A test driven by a spec, which the bench runs, as most stateless ones

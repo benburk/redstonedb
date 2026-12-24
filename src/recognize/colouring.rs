@@ -8,7 +8,7 @@
 //! its author put in each building block's place, which [`apply`] puts
 //! back on its stored file.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use anyhow::Result;
 
@@ -141,15 +141,8 @@ fn lamps_at_rest(
         return Ok(());
     }
     let with_lamps = Blocks::read(&schem::edit(data, &lamps)?)?;
-    let on: BTreeSet<Pos> = blocks
-        .iter()
-        .filter(|(_, state)| {
-            schem::short(state) == "lever"
-                && schem::property(state, "powered") == Some("true")
-        })
-        .map(|(pos, _)| pos)
-        .collect();
-    let (settled, _) = crate::simulate::settled(&with_lamps, &on)?;
+    let (settled, _) =
+        crate::simulate::settled(&with_lamps, &blocks.levers_on())?;
     for (pos, lamp) in lamps {
         let lit = settled
             .get(&pos)

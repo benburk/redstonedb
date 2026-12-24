@@ -215,7 +215,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::{interface::Orientation, search::tests::schematic};
+    use crate::{build::fixtures::schematic, interface::Orientation};
 
     /// A result that ran every case of a test, `wrong` of them wrong, read
     /// as `reading` says, with `timing` if it was measured.

@@ -246,25 +246,7 @@ pub(crate) fn stacked_note(s: &Build, terms: &[Term]) -> Markup {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::interface::Orientation;
-
-    fn adder(
-        design: Option<&str>,
-        flags: &[&'static str],
-        tags: &[&str],
-    ) -> Build {
-        let mut s = crate::search::tests::schematic(
-            "adder",
-            Orientation::Horizontal,
-            tags,
-        );
-        s.specs.design = design.map(str::to_owned);
-        s.flags = flags
-            .iter()
-            .map(|&name| Flag { name, label: name })
-            .collect();
-        s
-    }
+    use crate::build::fixtures::adder;
 
     /// A card leaves out what its picture or name makes plain, or says
     /// little, such as an inverted carry in, and keeps what is hard to

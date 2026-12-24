@@ -112,7 +112,7 @@ mod tests {
             for i in 0..12 - n {
                 all.push(Build {
                     id: format!("{category}-{i}"),
-                    ..crate::search::tests::schematic(
+                    ..crate::build::fixtures::schematic(
                         category,
                         Orientation::Horizontal,
                         &[],
