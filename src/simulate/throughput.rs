@@ -60,7 +60,14 @@ pub fn throughput(
     }
     let slowest = latency.iter().copied().max().unwrap_or(1).max(1);
     let long = stream(&widths, LONG);
-    shortest(blocks, (&cases, &long), &offset, &latency, 2 * slowest)
+    shortest(
+        blocks,
+        interface,
+        (&cases, &long),
+        &offset,
+        &latency,
+        2 * slowest,
+    )
 }
 
 /// Each output's tick from t = 0, as it arrives at the repeaters or
@@ -92,26 +99,33 @@ pub(crate) fn controlled(
     let offsets: Vec<i32> = (0..interface.inputs.len())
         .map(|port| timing.tick_of(interface, port).unwrap_or(0))
         .collect();
-    shortest(blocks, (&short, &long), &offsets, &latency, 2 * slowest)
+    shortest(
+        blocks,
+        interface,
+        (&short, &long),
+        &offsets,
+        &latency,
+        2 * slowest,
+    )
 }
 
 /// The shortest period, up to `most`, at which the `short` stream of cases
-/// and then the `long` one each come out as they settle in `blocks`: each
-/// input set, or its button pressed, at its `offset` from t = 0, and each
-/// output read at its `latency`, as it arrives at the repeaters or
-/// comparators carrying it out, each bit read as many ticks later as its
-/// own takes to give it out. Found on the short stream, then checked on
-/// the long one, a period kept only once every case of that comes out
-/// right too.
-pub(crate) fn shortest(
+/// and then the `long` one each come out as they settle in `blocks`, its
+/// lines those of `interface`, as its timing read them: each input set, or
+/// its button pressed, at its `offset` from t = 0, and each output read at
+/// its `latency`, as it arrives at the repeaters or comparators carrying it
+/// out, each bit read as many ticks later as its own takes to give it out.
+/// Found on the short stream, then checked on the long one, a period kept
+/// only once every case of that comes out right too.
+fn shortest(
     blocks: &Blocks,
+    interface: &interface::Interface,
     (short, long): (&[Vec<Value>], &[Vec<Value>]),
     offset: &[i32],
     latency: &[i32],
     most: i32,
 ) -> Result<Option<i32>> {
-    let interface = interface::read(blocks);
-    let mut circuit = Circuit::new(blocks, &interface)?;
+    let mut circuit = Circuit::new(blocks, interface)?;
     let button: Vec<bool> = (0..interface.inputs.len())
         .map(|p| circuit.is_button(p, 0))
         .collect();
@@ -120,7 +134,7 @@ pub(crate) fn shortest(
         .outputs
         .iter()
         .enumerate()
-        .map(|(o, port)| carried.groups(o, output_bits(&interface, port)))
+        .map(|(o, port)| carried.groups(o, output_bits(interface, port)))
         .collect();
     // What each case settles to: its levers set, then its buttons, as a
     // sequential build's calculate, pressed in the order of their ticks,
@@ -132,7 +146,7 @@ pub(crate) fn shortest(
         settled_cases(&mut circuit, short, &button, &presses, latency.len())?;
     let quick = Stream {
         blocks,
-        interface: &interface,
+        interface,
         cases: short,
         expected: &expected,
         offset,

@@ -2,10 +2,10 @@
 
 mod common;
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, sync::atomic::AtomicBool};
 
 use app::{
-    category::Logic,
+    category::{Logic, Test},
     ingest::{
         evaluate::evaluate,
         prepare::{self, Purpose},
@@ -123,6 +123,18 @@ fn an_adders_design_comes_from_how_its_carries_are_made() {
         (alternating.name.as_str(), alternating.signature.as_str()),
         ("carry_lookahead", "rLrLrLrL")
     );
+}
+
+/// Its 9-bit sum is read as 8 bits and a carry out, and its throughput is
+/// measured on those same two outputs.
+#[test]
+fn an_adder_with_its_carry_on_top_of_its_sum_has_a_throughput() {
+    let blocks = Blocks::read(&stored("cle-8-subtract-cells")).unwrap();
+    let test = Test::Adder;
+    let timing = test.time(&blocks, &AtomicBool::new(false)).unwrap();
+    assert_eq!(timing.outputs.len(), 2);
+    let throughput = test.throughput(&blocks, &[], &timing).unwrap();
+    assert!(throughput.is_some());
 }
 
 /// Each group's lookahead terms, as `found` of `all`.
