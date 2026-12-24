@@ -10,7 +10,7 @@ use anyhow::{Context, Result, bail};
 use super::{
     BitCount, Reading, Run, Signal, Timing, Value, Wrong,
     circuit::{Circuit, bit_labels, input_bits, output_bits},
-    strength::Arriving,
+    strength::OutputStrengths,
     timing,
 };
 use crate::{interface::Interface, schem::Blocks};
@@ -201,7 +201,7 @@ impl Spec {
         let widths = self.bench.widths(interface);
         let lines = self.bench.pressed_bits();
         let (cases, exhaustive, patterns) = chosen(&widths, lines, quick);
-        let (got, arriving) =
+        let (got, strengths) =
             measuring(blocks, interface, &self.bench, &cases, None)?;
         let run = best(interface, &self.bench, &self.kinds, &cases, &got)
             .context("a test has something to check")?;
@@ -209,7 +209,7 @@ impl Spec {
         // How weakly its data inputs may be driven, once it gets every case
         // right; a build that can't be measured so says nothing of it.
         if !quick && run.wrong == 0 {
-            run.output_strengths = arriving.measured(interface);
+            run.output_strengths = strengths.measured(interface);
             run.strength = super::strength::measure(
                 blocks,
                 interface,
@@ -653,10 +653,10 @@ pub(crate) fn sweep(
     flip: Flip,
     expected: impl Fn(&Case) -> Value,
 ) -> Result<Run> {
-    let (got, arriving) = measuring(blocks, interface, bench, cases, flip)?;
+    let (got, strengths) = measuring(blocks, interface, bench, cases, flip)?;
     let mut run = judge(interface, bench, cases, &got, expected);
     if run.wrong == 0 {
-        run.output_strengths = arriving.measured(interface);
+        run.output_strengths = strengths.measured(interface);
     }
     Ok(run)
 }
@@ -674,17 +674,16 @@ pub(crate) fn observe(
     Ok(measuring(blocks, interface, bench, cases, flip)?.0)
 }
 
-/// [`observe`], with what arrived at the output repeaters through the
-/// cases.
+/// [`observe`], with how strong the output bits were through the cases.
 fn measuring(
     blocks: &Blocks,
     interface: &Interface,
     bench: &Bench,
     cases: &[Case],
     flip: Flip,
-) -> Result<(Vec<Value>, Arriving)> {
+) -> Result<(Vec<Value>, OutputStrengths)> {
     let mut circuit = Circuit::new(blocks, interface)?;
-    let mut arriving = Arriving::new(bench);
+    let mut strengths = OutputStrengths::new(bench);
     for &(port, value) in &bench.held {
         circuit.set(port, value);
     }
@@ -700,7 +699,7 @@ fn measuring(
             pulse(&mut circuit, port)?;
             circuit.settle()?;
         }
-        arriving.read(&circuit);
+        strengths.read(&circuit);
         let mut got = 0;
         let mut shift = 0;
         for (&port, &width) in bench.outputs.iter().zip(&widths) {
@@ -709,7 +708,7 @@ fn measuring(
         }
         results.push(got);
     }
-    Ok((results, arriving))
+    Ok((results, strengths))
 }
 
 /// Whether the build holds state: a copy run through the telling cases in

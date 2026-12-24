@@ -1872,6 +1872,43 @@ fn an_adders_data_inputs_are_driven_as_weakly_as_they_work() {
     assert_eq!(run("rca-slice-capped"), (8, vec![output((14, 15)), carry]));
 }
 
+/// A bit a comparator carries out is as strong as the comparator gives it
+/// out, where a repeater's is what arrives there: this slice's sum leaves
+/// through a comparator at 14 to 15, its carry out through a repeater.
+#[test]
+fn a_comparator_output_is_measured_by_what_it_gives_out() {
+    let Report::Ran(run) = Test::Adder.run(&blocks("rca-1-strength-inputs"))
+    else {
+        panic!("the slice was not simulated");
+    };
+    assert_eq!((run.cases, run.wrong), (8, 0));
+    let ranges: Vec<_> = run
+        .output_strengths
+        .iter()
+        .map(|output| (output.name.as_str(), output.range()))
+        .collect();
+    assert_eq!(
+        ranges,
+        [("output", Some((14, 15))), ("carry out", Some((15, 15)))]
+    );
+}
+
+/// A digit a comparator shows has its value as its strength, so it is
+/// given no weakest and strongest: a hex max's digits.
+#[test]
+fn a_comparators_digits_are_not_measured_for_strength() {
+    let blocks = blocks("hex-max-8");
+    let Report::Ran(run) = Test::HexMax.run(&blocks) else {
+        panic!("the hex max was not simulated");
+    };
+    assert_eq!(run.wrong, 0);
+    assert!(
+        run.output_strengths.is_empty(),
+        "{:?}",
+        run.output_strengths
+    );
+}
+
 /// A hex adder of 16 digits, 64 bits a side, gives a sum and a carry out
 /// of 65 bits, which its outputs are read into as one value: it is taken
 /// for a hex adder and tested as one, every pairing of the patterns,

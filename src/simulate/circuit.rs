@@ -138,7 +138,7 @@ fn read_outputs(
 /// The blocks of `outputs` a test reads as the world holds them: the
 /// repeater or comparator on each bit's block, which shows the bit, and
 /// what is behind it, whose power is what arrives there, see
-/// [`Circuit::arriving_strengths`], with what is beside that, which
+/// [`Circuit::output_strengths`], with what is beside that, which
 /// powers it when it is a solid block.
 fn read_at(
     world: &TestWorld,
@@ -552,13 +552,13 @@ impl Circuit {
         })
     }
 
-    /// The strength arriving at each bit of output `port` that is a
-    /// repeater standing on its block, on, as of the last `settle`, least
-    /// significant first, as [`Circuit::arriving_at`] reads it, whatever
-    /// it gives out itself, which is 15; 0 for a bit off, and for one a
-    /// comparator or dust carries out, whose own strength is what it reads.
-    pub fn arriving_strengths(&self, port: usize) -> Vec<u8> {
-        let (blocks, _) = &self.outputs[port];
+    /// The strength of each bit of output `port`, as of the last `settle`,
+    /// least significant first: what arrives at a repeater that is on, as
+    /// [`Circuit::arriving_at`] reads it, as it gives out 15 whatever
+    /// arrives; and what a comparator gives out itself. 0 for a bit off,
+    /// and for a digit a comparator shows, whose strength is its value.
+    pub fn output_strengths(&self, port: usize) -> Vec<u8> {
+        let (blocks, digits) = &self.outputs[port];
         blocks
             .iter()
             .map(|&pos| {
@@ -566,6 +566,14 @@ impl Circuit {
                 match self.world.get_block(top) {
                     Block::Repeater(repeater) if repeater.powered => {
                         self.arriving_at(top)
+                    }
+                    Block::Comparator(_) if !digits => {
+                        match self.world.get_block_entity(top) {
+                            Some(BlockEntity::Comparator {
+                                output_strength,
+                            }) => *output_strength,
+                            _ => 0,
+                        }
                     }
                     _ => 0,
                 }

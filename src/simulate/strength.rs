@@ -2,8 +2,8 @@
 //! input is driven at one strength, as a comparator pointing into its
 //! block would drive it, its control lines left at a lever's 15: a
 //! strength from 14 down is tried on the telling cases until one changes
-//! what comes out, the weakest before it confirmed on every case. What
-//! arrives at its output repeaters is measured with the cases, at 15; see
+//! what comes out, the weakest before it confirmed on every case. How
+//! strong its outputs are is measured with the cases, at 15; see
 //! [`OutputStrength`](super::OutputStrength).
 
 use anyhow::Result;
@@ -109,21 +109,23 @@ fn observe(
     Ok(got)
 }
 
-/// What arrives at an output's repeaters through a test's cases, its data
-/// inputs at 15: the strength from the dust, block, or comparator behind
-/// each, see [`Circuit::arriving_strengths`], not the 15 it gives out.
+/// How strong an output's bits are through a test's cases, its data inputs
+/// at 15, or at the strength their sign gives: for a repeater the strength
+/// arriving from the dust, block, or comparator behind it, not the 15 it
+/// gives out, and for a comparator the strength it gives out; see
+/// [`Circuit::output_strengths`].
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct OutputStrength {
     /// The output, by name.
     pub name: String,
-    /// Each bit's weakest and strongest strength arriving while on, least
-    /// significant first; `(0, 0)` for a bit never on, or carried out by a
-    /// comparator rather than a repeater.
+    /// Each bit's weakest and strongest strength while on, least
+    /// significant first; `(0, 0)` for a bit never on, or a comparator's
+    /// digit, whose strength is its value.
     pub bits: Vec<(u8, u8)>,
 }
 
 impl OutputStrength {
-    /// The weakest and strongest strength arriving at any of its bits.
+    /// The weakest and strongest strength of any of its bits.
     pub fn range(&self) -> Option<(u8, u8)> {
         let on = self.bits.iter().filter(|&&(weakest, _)| weakest > 0);
         let weakest = on.clone().map(|&(weakest, _)| weakest).min()?;
@@ -132,16 +134,16 @@ impl OutputStrength {
     }
 }
 
-/// The weakest and strongest strength arriving at each of a bench's
-/// output repeaters, read case by case.
-pub(crate) struct Arriving {
-    /// Each output port read and what arrived at its bits so far.
+/// The weakest and strongest strength of each of a bench's output bits,
+/// read case by case.
+pub(crate) struct OutputStrengths {
+    /// Each output port read and its bits' strengths so far.
     outputs: Vec<(usize, Vec<(u8, u8)>)>,
 }
 
-impl Arriving {
+impl OutputStrengths {
     pub(crate) fn new(bench: &Bench) -> Self {
-        Arriving {
+        OutputStrengths {
             outputs: bench
                 .outputs
                 .iter()
@@ -150,12 +152,12 @@ impl Arriving {
         }
     }
 
-    /// Reads what arrives at each bit as `circuit` stands.
+    /// Reads each bit's strength as `circuit` stands.
     pub(crate) fn read(&mut self, circuit: &Circuit) {
         for (port, bits) in &mut self.outputs {
-            let arriving = circuit.arriving_strengths(*port);
-            bits.resize(arriving.len(), (0, 0));
-            for (bit, strength) in bits.iter_mut().zip(arriving) {
+            let strengths = circuit.output_strengths(*port);
+            bits.resize(strengths.len(), (0, 0));
+            for (bit, strength) in bits.iter_mut().zip(strengths) {
                 if strength > 0 {
                     *bit = match *bit {
                         (0, _) => (strength, strength),
@@ -168,7 +170,7 @@ impl Arriving {
         }
     }
 
-    /// Each output with a repeater that was on, by name.
+    /// Each output with a bit measured on, by name.
     pub(crate) fn measured(self, interface: &Interface) -> Vec<OutputStrength> {
         self.outputs
             .into_iter()

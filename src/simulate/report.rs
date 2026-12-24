@@ -64,7 +64,7 @@ impl Report {
         }
     }
 
-    /// What arrives at its output repeaters, once measured.
+    /// How strong its outputs are, once measured.
     pub fn output_strengths(&self) -> &[OutputStrength] {
         match self {
             Report::Ran(run) => &run.output_strengths,
@@ -135,8 +135,7 @@ pub struct Run {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub strength: Option<Strength>,
     /// For a stateless build that gets every case right, the weakest and
-    /// strongest strength arriving at each output's repeaters through its
-    /// cases.
+    /// strongest strength of each output through its cases.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub output_strengths: Vec<OutputStrength>,
     /// For a failing register or buffer, its cells' controls, by the

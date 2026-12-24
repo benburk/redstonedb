@@ -78,14 +78,14 @@ impl Inversions<'_> {
 /// switches for the build to stay synced and each output when it changes
 /// and settles, in ticks from t = 0, as the inputs the outputs wait
 /// longest on switch. With its `strength`, each data input says how
-/// weakly it may be driven, and with its `arriving`, each output the
-/// weakest and strongest strength arriving at its repeaters. When any line
-/// reads inverted, each says whether it does.
+/// weakly it may be driven, and with its `output_strengths`, each output
+/// its weakest and strongest. When any line reads inverted, each says
+/// whether it does.
 pub(crate) fn interface_section(
     analysis: &Analysis,
     timing: Option<&Timing>,
     strength: Option<&Strength>,
-    arriving: &[OutputStrength],
+    output_strengths: &[OutputStrength],
     inversions: &Inversions,
 ) -> Markup {
     let (inputs, outputs) =
@@ -103,9 +103,9 @@ pub(crate) fn interface_section(
             .iter()
             .find(|input| input.name == entry.ports[0].name)
     };
-    let measured = !arriving.is_empty();
-    let arrived = |entry: &PortEntry| {
-        arriving
+    let measured = !output_strengths.is_empty();
+    let strengths_of = |entry: &PortEntry| {
+        output_strengths
             .iter()
             .find(|output| output.name == entry.ports[0].name)
     };
@@ -160,13 +160,13 @@ pub(crate) fn interface_section(
                         tr aria-hidden="true" { td class="h-6" {} }
                         (output_heads(any_inverted, measured, timing.is_some()))
                         @for entry in port_entries(outputs) {
-                            @let rows = bit_rows(&entry, timed_out(&entry), arrived(&entry));
+                            @let rows = bit_rows(&entry, timed_out(&entry), strengths_of(&entry));
                             tr {
                                 (line_cell(&entry, false, rows.as_ref().map(|rows| rows.ids.as_str())))
                                 td class=(TABLE_CELL) { (bits(&entry)) }
                                 @if any_inverted { (inverted_cell(inverted(&entry, false))) }
                                 @if measured {
-                                    (strength_cells(arriving_range(&entry, arriving), TABLE_CELL))
+                                    (strength_cells(strength_range(&entry, output_strengths), TABLE_CELL))
                                 }
                                 @if timing.is_some() {
                                     @match timed_out(&entry) {
@@ -190,8 +190,7 @@ pub(crate) fn interface_section(
 }
 
 /// The outputs' headings: their names and bits, whether they are
-/// inverted, the strengths arriving at their repeaters, and their ticks,
-/// as the table shows them.
+/// inverted, their strengths, and their ticks, as the table shows them.
 fn output_heads(inverted: bool, strength: bool, timing: bool) -> Markup {
     html! {
         tr {
@@ -214,11 +213,11 @@ const BITS_NOTE: &str = "Bits on the bus, or lines in a numbered row";
 const INVERTED_NOTE: &str = "Yes: powered reads as 0";
 const INPUT_SS_NOTE: &str = "Weakest signal strength the data inputs work at, all driven \
     at it together, every case still right";
-const OUTPUT_MIN_SS_NOTE: &str = "Weakest signal strength arriving at an output \
-    repeater while on, through the test's cases, from the dust, block, or comparator \
-    behind it, not the 15 it gives out";
-const OUTPUT_MAX_SS_NOTE: &str = "Strongest signal strength arriving at an output \
-    repeater while on, through the test's cases";
+const OUTPUT_MIN_SS_NOTE: &str = "Weakest signal strength of an output bit while \
+    on, through the test's cases: what arrives at a repeater, not the 15 it gives out, \
+    or what a comparator gives out";
+const OUTPUT_MAX_SS_NOTE: &str = "Strongest signal strength of an output bit while \
+    on, through the test's cases";
 const POWER_NOTE: &str = "Hard: dust touches the input block, so a repeater, comparator, \
     or torch must drive it. Soft: dust may drive it.";
 const DELAY_NOTE: &str = "Tick to switch it, from t = 0, when the inputs the \
@@ -244,8 +243,8 @@ fn head(id: &str, label: &str, note: Option<&str>) -> Markup {
 const BIT_CELL: &str = "border-b border-line py-1.5 pr-4 align-top";
 
 /// An output's bits, each a row hidden under the output's own until its
-/// name opens them: the weakest and strongest strength arriving at each
-/// bit's repeater while on, and its ticks.
+/// name opens them: each bit's weakest and strongest strength while on,
+/// and its ticks.
 struct BitRows<'a> {
     /// The rows' ids, space-separated, for the name to open.
     ids: String,
@@ -258,10 +257,10 @@ struct BitRows<'a> {
 fn bit_rows<'a>(
     entry: &PortEntry,
     timing: Option<&'a OutputTiming>,
-    arrived: Option<&'a OutputStrength>,
+    measured: Option<&'a OutputStrength>,
 ) -> Option<BitRows<'a>> {
     let port = entry.ports[0];
-    let strengths = arrived.map(|arrived| arrived.bits.as_slice());
+    let strengths = measured.map(|output| output.bits.as_slice());
     let timed = timing.filter(|t| t.bits.len() == port.bits.len());
     let wide = entry.ports.len() == 1 && port.bits.len() > 1;
     (wide && (strengths.is_some() || timed.is_some())).then(|| BitRows {
@@ -352,23 +351,21 @@ fn inverted_cell(inverted: Inverted) -> Markup {
     }
 }
 
-/// The weakest and strongest strength arriving at the repeaters of
-/// output `entry`, as `arriving` measured them, a row of numbered lines
-/// spanning every one of them.
-fn arriving_range(
+/// The weakest and strongest strength of output `entry`, as `strengths`
+/// measured them, a row of numbered lines spanning every one of them.
+fn strength_range(
     entry: &PortEntry,
-    arriving: &[OutputStrength],
+    strengths: &[OutputStrength],
 ) -> Option<(u8, u8)> {
-    arriving
+    strengths
         .iter()
         .filter(|output| entry.ports.iter().any(|p| p.name == output.name))
         .filter_map(OutputStrength::range)
         .reduce(|(a, b), (c, d)| (a.min(c), b.max(d)))
 }
 
-/// The weakest and strongest strength arriving at an output's repeaters,
-/// or a bit's, as cells of class `class`; dashes for one never on, or
-/// carried out by comparators.
+/// The weakest and strongest strength of an output, or a bit, as cells of
+/// class `class`; dashes for one never on, or a comparator's digit.
 fn strength_cells(range: Option<(u8, u8)>, class: &str) -> Markup {
     html! {
         @match range {
