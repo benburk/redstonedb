@@ -17,10 +17,11 @@ use crate::{
     web::{
         self,
         app_state::AppState,
-        build::report::{REASONS, evidence_url},
+        build::report::{REASONS, evidence_url, reason_label},
         error::AppError,
         extractors::{fixi::Fixi, session::Moderator},
         href,
+        moderation::notices,
         ui::{layout::base, page_header, text},
     },
 };
@@ -110,6 +111,7 @@ struct Report {
     created_at: String,
     reviewer: Option<String>,
     reviewed_at: Option<String>,
+    message: Option<String>,
     total: i64,
 }
 
@@ -126,6 +128,8 @@ async fn queue(
 #[derive(Deserialize)]
 struct Decision {
     status: String,
+    #[serde(default)]
+    message: String,
 }
 
 async fn review(
@@ -142,11 +146,12 @@ async fn review(
     }
     // If somebody hid the build or reviewed this first, never overwrite it.
     let updated = sqlx::query(
-        "UPDATE build_report SET status=?, reviewed_by=?, reviewed_at=strftime('%Y-%m-%dT%H:%M:%SZ','now')
+        "UPDATE build_report SET status=?, message=?, reviewed_by=?, reviewed_at=strftime('%Y-%m-%dT%H:%M:%SZ','now')
         WHERE id=? AND status='open' AND EXISTS (
         SELECT 1 FROM build b WHERE b.id=build_report.build_id
         AND (? OR (b.visibility='public' AND b.deleted_at IS NULL)))")
         .bind(&decision.status)
+        .bind(notices::reason(&decision.message))
         .bind(staff.id)
         .bind(id)
         .bind(staff.is_admin())
@@ -177,7 +182,7 @@ async fn show(
 ) -> Result<Response, AppError> {
     let reports = sqlx::query_as::<_, Report>(
         "SELECT r.id,r.build_id,u.username reporter,r.reason,r.details,r.evidence,r.created_at,
-        reviewer.username reviewer,r.reviewed_at,count(*) OVER () total
+        reviewer.username reviewer,r.reviewed_at,r.message,count(*) OVER () total
         FROM build_report r JOIN build b ON b.id=r.build_id
         LEFT JOIN user u ON u.id=r.reporter
         LEFT JOIN user reviewer ON reviewer.id=r.reviewed_by
@@ -280,9 +285,8 @@ fn group_view(build: &Build, reports: &[Report], f: &Filters) -> Markup {
                 p class="text-muted" { "Uploaded by " a href=(href::user(user)) { (user) } }
             }
             @for r in reports {
-                @let reason=REASONS.iter().find(|(key,_)| *key==r.reason).map_or("Other",|(_,label)|*label);
                 div class="mt-3 border-t border-line pt-3" {
-                    p { strong { (reason) } " · "
+                    p { strong { (reason_label(&r.reason)) } " · "
                         @if let Some(user)=&r.reporter { a href=(href::user(user)) { (user) } } @else { "Former user" }
                         " · " (text::long_date(text::day(&r.created_at))) " " (r.created_at.get(11..16).unwrap_or_default()) " UTC"
                     }
@@ -292,9 +296,15 @@ fn group_view(build: &Build, reports: &[Report], f: &Filters) -> Markup {
                     }
                     @if let Some(at)=&r.reviewed_at {
                         p class="text-muted" { "Reviewed by " (r.reviewer.as_deref().unwrap_or("former user")) " · " (at) }
+                        @if let Some(message)=&r.message { p class="mt-1 whitespace-pre-wrap break-words" { (message) } }
                     } @else {
                         @let action=f.link(&format!("/reports/{}",r.id),f.page);
-                        form method="post" action=(action) fx-action=(action) fx-method="post" fx-target="#reports" class="flex flex-wrap gap-2" {
+                        form method="post" action=(action) fx-action=(action) fx-method="post" fx-target="#reports" class="flex flex-wrap items-end gap-2" {
+                            label class="field basis-full" {
+                                span { "Message " span class="font-normal text-muted" { "(optional)" } }
+                                textarea name="message" rows="2" maxlength=(notices::MAX_REASON) class="input py-2 leading-prose" {}
+                                span class="message" { "Shown to staff here and in the moderation log." }
+                            }
                             button type="submit" name="status" value="resolved" class="btn btn-primary" { "Resolve" }
                             button type="submit" name="status" value="dismissed" class="btn btn-quiet" { "Dismiss" }
                         }

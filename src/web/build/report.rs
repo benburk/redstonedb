@@ -29,6 +29,14 @@ pub(crate) const REASONS: &[(&str, &str)] = &[
     ("other", "Other"),
 ];
 
+/// What the reason kept as `key` is called.
+pub(crate) fn reason_label(key: &str) -> &'static str {
+    REASONS
+        .iter()
+        .find(|(k, _)| *k == key)
+        .map_or("Other", |(_, label)| label)
+}
+
 pub(super) const DETAILS_LIMIT: usize = 2000;
 pub(super) const EVIDENCE_LIMIT: usize = 2048;
 const DAILY_LIMIT: i64 = 5;

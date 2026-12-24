@@ -238,9 +238,13 @@ async fn only_staff_can_review_visible_reports_and_the_first_decision_stands() {
         assert!(visible.contains("2 matching reports"));
     }
     assert_eq!(
-        site.form(action, &admins, "status=dismissed")
-            .await
-            .status(),
+        site.form(
+            action,
+            &admins,
+            "status=dismissed&message=+Width+is+%3Cright%3E+"
+        )
+        .await
+        .status(),
         StatusCode::SEE_OTHER
     );
     builds::set_visibility(&site.db, &id, Visibility::Public)
@@ -264,6 +268,72 @@ async fn only_staff_can_review_visible_reports_and_the_first_decision_stands() {
         .unwrap();
     assert!(reviewed.contains("Reviewed by admin"));
     assert!(reviewed.contains("1 matching report"));
+    assert!(reviewed.contains(">Width is &lt;right&gt;<"));
+}
+
+#[tokio::test]
+async fn the_log_lists_reports_and_their_reviews_as_the_queue_shows_them() {
+    let site = Site::start().await;
+    let owner = common::sign_in(&site.db, "1", "owner").await;
+    let mod_user = common::sign_in(&site.db, "2", "alex").await;
+    let admin = common::sign_in(&site.db, "3", "admin").await;
+    for (user, role) in [(&mod_user, Role::Mod), (&admin, Role::Admin)] {
+        User::set_role(&site.db, user.id, role).await.unwrap();
+    }
+    let mods = site.session(&mod_user).await;
+    let admins = site.session(&admin).await;
+    let id = site.adder(&owner).await;
+    let path = format!("/schematics/{id}/report");
+    for (cookie, reason) in [(&mods, "metadata"), (&admins, "credit")] {
+        let body = format!("reason={reason}&details=Please+check.");
+        let sent = site.form(&path, cookie, &body).await;
+        assert_eq!(sent.status(), StatusCode::OK);
+    }
+    for (report, cookie, body) in [
+        (1, &admins, "status=dismissed&message=Width+is+%3Cright%3E"),
+        (2, &mods, "status=resolved"),
+    ] {
+        let sent = site.form(&format!("/reports/{report}"), cookie, body).await;
+        assert_eq!(sent.status(), StatusCode::SEE_OTHER);
+    }
+
+    // The log lists both reports and both reviews, in words and by filter.
+    for path in ["/log", "/log?show=reports"] {
+        let log = site.get(path, Some(&mods)).await.text().await.unwrap();
+        assert_eq!(log.matches(" reported ").count(), 2, "{path}");
+        assert_eq!(log.matches(" dismissed a report on ").count(), 1);
+        assert_eq!(log.matches(" resolved a report on ").count(), 1);
+        assert!(log.contains("Incorrect metadata"));
+        assert!(log.contains(">Width is &lt;right&gt;<"));
+    }
+    let by_admin = site
+        .get("/log?show=reports&user=admin&from=2020-01-01", Some(&mods))
+        .await
+        .text()
+        .await
+        .unwrap();
+    assert!(by_admin.contains("2 matching events"));
+
+    // Reports on a hidden build stay out of a moderator's log, as they do
+    // out of the queue, even where the moderator uploaded it.
+    sqlx::query("UPDATE build SET uploaded_by = ? WHERE id = ?")
+        .bind(mod_user.id)
+        .bind(&id)
+        .execute(&site.db)
+        .await
+        .unwrap();
+    builds::set_visibility(&site.db, &id, Visibility::Private)
+        .await
+        .unwrap();
+    for (cookie, events) in [(&mods, 0), (&admins, 4)] {
+        let log = site
+            .get("/log?show=reports", Some(cookie))
+            .await
+            .text()
+            .await
+            .unwrap();
+        assert!(log.contains(&format!("{events} matching events")));
+    }
 }
 
 /// Where a redirect sends the browser.
