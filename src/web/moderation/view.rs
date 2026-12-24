@@ -11,6 +11,7 @@ use crate::{
     build::{self, Build, Change},
     store::activity::{Event, Filter, Kind, Page, Search},
     web::{
+        build::report::reason_label,
         href,
         ui::{
             Segment, Tone,
@@ -144,7 +145,7 @@ pub fn panel(log: &ActivityLog) -> Markup {
         div id="activity" {
             (page_header(
                 "Moderation log",
-                "Account sign-ups, build activity, and upload restrictions, newest first. Times are UTC.",
+                "Account sign-ups, build activity, reports, and upload restrictions, newest first. Times are UTC.",
                 log.message,
             ))
             nav aria-label="Events" class="mb-6" { (segmented_with_target(&filters, Some(PANEL))) }
@@ -183,6 +184,9 @@ fn mark(kind: Kind) -> (&'static str, &'static str) {
         Kind::RestrictUploads => (icons::LOCK, Tone::Bad.class()),
         Kind::RestoreUploads => (icons::UPLOAD, Tone::Good.class()),
         Kind::ReleaseVisibility => (icons::LOCK, Tone::Good.class()),
+        Kind::Report => (icons::FLAG, Tone::Warn.class()),
+        Kind::ResolveReport => (icons::CHECK, Tone::Good.class()),
+        Kind::DismissReport => (icons::CLOSE, "bg-other text-on-other"),
     }
 }
 
@@ -234,6 +238,9 @@ fn row(log: &ActivityLog, event: &Event) -> Markup {
                         Kind::RestrictUploads => { (account(who)) " restricted uploads for " (account(target)) }
                         Kind::RestoreUploads => { (account(who)) " restored uploads for " (account(target)) }
                         Kind::ReleaseVisibility => { (account(who)) " released the visibility hold on " (build.unwrap_or_default()) }
+                        Kind::Report => { (account(who)) " reported " (build.unwrap_or_default()) }
+                        Kind::ResolveReport => { (account(who)) " resolved a report on " (build.unwrap_or_default()) }
+                        Kind::DismissReport => { (account(who)) " dismissed a report on " (build.unwrap_or_default()) }
                     }
                 }
                 @if let Some(actor) = who
@@ -260,7 +267,7 @@ fn row(log: &ActivityLog, event: &Event) -> Markup {
 }
 
 /// What an event says under it: what an edit changed, a version's note,
-/// or what a download took.
+/// what a download took, or a report's reason or the message closing it.
 fn note(event: &Event, version: i64) -> Option<String> {
     match event.kind {
         Kind::SignUp | Kind::Upload | Kind::RestoreUploads => None,
@@ -269,7 +276,12 @@ fn note(event: &Event, version: i64) -> Option<String> {
         | Kind::Delete
         | Kind::Restore
         | Kind::ReleaseVisibility
-        | Kind::RestrictUploads => event.detail.clone(),
+        | Kind::RestrictUploads
+        | Kind::ResolveReport
+        | Kind::DismissReport => event.detail.clone(),
+        Kind::Report => {
+            event.detail.as_deref().map(|r| reason_label(r).to_owned())
+        }
         Kind::Download => Some(match event.detail.as_deref() {
             Some("part") => format!("A stacking part, version {version}"),
             Some("version") => format!("Earlier version {version}"),

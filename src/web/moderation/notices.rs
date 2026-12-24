@@ -19,7 +19,7 @@ use crate::{
     },
 };
 
-const MAX_REASON: usize = 500;
+pub(crate) const MAX_REASON: usize = 500;
 const PAGE: i64 = 30;
 
 #[derive(Deserialize)]
