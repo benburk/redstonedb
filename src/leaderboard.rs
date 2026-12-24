@@ -1467,7 +1467,7 @@ fn shown_once(found: Vec<Found>) -> Vec<Found> {
 mod tests {
     use super::*;
     use crate::{
-        build::{Credits, Entry, File, Specs, Widened},
+        build::{Credits, Entry, File, Specs, Widened, fixtures::schematic},
         interface::Encoding,
         stack::StackDirection,
     };
@@ -2024,8 +2024,6 @@ mod tests {
     ) -> Build {
         Build {
             id: id.to_owned(),
-            category: "adder".to_owned(),
-            name: None,
             specs: Specs {
                 width: Some(width),
                 orientation: Orientation::Horizontal,
@@ -2040,21 +2038,11 @@ mod tests {
                 visibility: crate::build::Visibility::Public,
                 ..Entry::default()
             },
-            stacking: Vec::new(),
-            widened: Vec::new(),
-            stacked_from: None,
             credits: Credits {
                 authors: vec![id.to_owned()],
                 ..Credits::default()
             },
-            built_on: None,
-            flags: Vec::new(),
-            description: None,
-            unverified: None,
-            status: crate::build::Status::default(),
-            operands: crate::build::Operands::Split,
-            unaligned: false,
-            tags: Vec::new(),
+            ..schematic("adder", Orientation::Horizontal, &[])
         }
     }
 

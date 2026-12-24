@@ -1,5 +1,7 @@
 //! What a build's blocks are for, read by the rules of redstone.
 
+mod common;
+
 use std::collections::{BTreeMap, HashMap};
 
 use app::{
@@ -8,26 +10,8 @@ use app::{
     schem::{self, Blocks, Pos},
     simulate::Report,
     stack,
-    standard::standardize,
 };
-
-/// The fixture file at `path`, carrying the roles its colours mark, as the
-/// fixtures are saved in the site's old colours; see
-/// `colours::colour_roles`.
-fn read_fixture(path: &str) -> std::io::Result<Vec<u8>> {
-    let raw = std::fs::read(path)?;
-    Ok(app::recognize::colours::with_colour_roles(&raw)
-        .expect("fixture carries its roles"))
-}
-
-/// A fixture as the site stores it.
-fn stored(name: &str) -> Vec<u8> {
-    let raw = read_fixture(&format!("tests/fixtures/{name}.schem"))
-        .expect("fixture is readable");
-    let tidied = standardize::tidy(&raw).expect("fixture tidies");
-    app::recognize::colours::with_colour_roles(&tidied)
-        .expect("fixture carries its roles")
-}
+use common::{fixture, stored};
 
 /// `data` three blocks taller, with a block and dust on it standing on
 /// their own above the build's north-west corner.
@@ -156,8 +140,7 @@ fn taking_out_a_torchs_block_changes_the_circuit() {
 #[test]
 fn the_dust_joining_a_register_files_bus_stays() {
     use app::{interface::Orientation, stack::StackDirection};
-    let data = read_fixture("tests/fixtures/register-8-shared-bus-stack.schem")
-        .unwrap();
+    let data = fixture("register-8-shared-bus-stack");
     let way = StackDirection {
         west: 4,
         up: 0,
@@ -186,7 +169,7 @@ fn the_dust_joining_a_register_files_bus_stays() {
 /// two blocks that held up its top cakes are taken out, and nothing else.
 #[test]
 fn the_blocks_under_a_hex_maxs_barrels_are_taken_out() {
-    let data = read_fixture("tests/fixtures/hex-max-8.schem").unwrap();
+    let data = fixture("hex-max-8");
     let found = app::recognize::probe::recognize(&data).unwrap();
     let blocks = Blocks::read(&found.file).unwrap();
     let pruned = roles::prune(&found.file, &[], stack::Buses::own())
@@ -205,8 +188,7 @@ fn the_blocks_under_a_hex_maxs_barrels_are_taken_out() {
 /// taken out, and nothing else; the 8 its levers hang on stay.
 #[test]
 fn an_inc_decs_output_lamps_are_taken_out() {
-    let data =
-        read_fixture("tests/fixtures/inc-dec-8-indicator-lamps.schem").unwrap();
+    let data = fixture("inc-dec-8-indicator-lamps");
     let lamps = |file: &[u8]| {
         Blocks::read(file)
             .unwrap()

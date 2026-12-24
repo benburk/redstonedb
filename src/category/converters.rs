@@ -46,6 +46,19 @@ fn at_least_two(width: usize) -> Result<()> {
     Ok(())
 }
 
+/// Refuses a build whose outputs are not one bit.
+fn gives_one_bit(interface: &Interface, bench: &Bench) -> Result<()> {
+    if bench.outputs.len() != 1
+        || interface.outputs[bench.outputs[0]].bits.len() != 1
+    {
+        broken!(
+            "Output: expected 1 bit, found {}",
+            output_count(interface, bench)
+        );
+    }
+    Ok(())
+}
+
 /// A popcount's every value of A, or with too many, each byte's and the
 /// test patterns: how many of A's bits are on, on outputs wide enough to
 /// hold A's width, in binary, or as the strength of its one output block,
@@ -200,14 +213,7 @@ pub(super) fn threshold(interface: &Interface) -> Result<Spec> {
     let bench = one_input_bench(interface)?;
     let width = bench.widths(interface)[0];
     at_least_two(width)?;
-    if bench.outputs.len() != 1
-        || interface.outputs[bench.outputs[0]].bits.len() != 1
-    {
-        broken!(
-            "Output: expected 1 bit, found {}",
-            output_count(interface, &bench)
-        );
-    }
+    gives_one_bit(interface, &bench)?;
     let most = u32::try_from(width).unwrap_or(u32::MAX);
     Ok(Spec {
         bench,
@@ -229,14 +235,7 @@ pub(super) fn parity(interface: &Interface) -> Result<Spec> {
     let bench = one_input_bench(interface)?;
     let width = bench.widths(interface)[0];
     at_least_two(width)?;
-    if bench.outputs.len() != 1
-        || interface.outputs[bench.outputs[0]].bits.len() != 1
-    {
-        broken!(
-            "Output: expected 1 bit, found {}",
-            output_count(interface, &bench)
-        );
-    }
+    gives_one_bit(interface, &bench)?;
     Ok(Spec {
         bench,
         kinds: vec![Kind::new("xor of A's bits", |case| {

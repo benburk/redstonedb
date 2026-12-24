@@ -259,7 +259,7 @@ mod tests {
     use crate::interface::Orientation;
 
     fn build(id: &str, authors: &[&str], description: Option<&str>) -> Build {
-        let mut s = crate::search::tests::schematic(
+        let mut s = crate::build::fixtures::schematic(
             "adder",
             Orientation::Horizontal,
             &[],

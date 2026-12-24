@@ -1,5 +1,7 @@
 //! Simulating the fixture adders through every sum.
 
+mod common;
+
 use std::{collections::HashMap, sync::atomic::AtomicBool};
 
 use app::{
@@ -16,26 +18,7 @@ use app::{
     },
     standard::standardize,
 };
-
-/// The fixture file at `path`, carrying the roles its colours mark, as the
-/// fixtures are saved in the site's old colours; see
-/// `colours::colour_roles`.
-fn read_fixture(path: &str) -> std::io::Result<Vec<u8>> {
-    let raw = std::fs::read(path)?;
-    Ok(app::recognize::colours::with_colour_roles(&raw)
-        .expect("fixture carries its roles"))
-}
-
-/// A fixture as the site stores it: markers out, box fitted, and status
-/// lines pink, since the fixtures predate that.
-fn blocks(name: &str) -> Blocks {
-    let raw = read_fixture(&format!("tests/fixtures/{name}.schem"))
-        .expect("fixture is readable");
-    let tidied = standardize::tidy(&raw).expect("fixture tidies");
-    let stored = app::recognize::colours::with_colour_roles(&tidied)
-        .expect("fixture carries its roles");
-    Blocks::read(&stored).expect("fixture parses")
-}
+use common::{blocks, fixture, stored};
 
 /// The run of an adder's test, which a fixture adder always gets.
 fn adder_run(blocks: &Blocks) -> Result<Box<Run>, Report> {
@@ -61,8 +44,7 @@ fn a_ripple_carry_adder_gets_every_sum_right() {
 /// comparator facing air, it is no output at all, nor is its sum's dust.
 #[test]
 fn a_bare_block_is_no_output() {
-    let data =
-        read_fixture("tests/fixtures/old/alpha-rca-slice.schem").unwrap();
+    let data = fixture("old/alpha-rca-slice");
     let blocks = Blocks::read(&data).unwrap();
     assert!(app::interface::inspect::inspect(&blocks).outputs.is_empty());
 }
@@ -108,12 +90,8 @@ fn a_build_with_a_hopper_gets_every_sum_right() {
 /// swapped adder breaks. That is why hoppers stay unless asked.
 #[test]
 fn a_hopper_swaps_for_a_barrel_of_the_same_strength() {
-    let raw = read_fixture("tests/fixtures/diag-3t-cca.schem").unwrap();
     // As the site stores it, with its carry out pink.
-    let stored = app::recognize::colours::with_colour_roles(
-        &standardize::tidy(&raw).unwrap(),
-    )
-    .unwrap();
+    let stored = stored("diag-3t-cca");
     let before = Blocks::read(&stored).unwrap();
     let swapped = standardize::barrels(&stored, &["hopper"]).unwrap();
     let after = Blocks::read(&swapped).unwrap();
@@ -165,9 +143,7 @@ fn unsigned(data: &[u8]) -> Vec<u8> {
 /// they need no signs.
 #[test]
 fn an_adders_lone_lines_need_no_signs() {
-    let raw = read_fixture("tests/fixtures/cca-8-repeated-out.schem").unwrap();
-    let tidied = standardize::tidy(&raw).unwrap();
-    let stored = app::recognize::colours::with_colour_roles(&tidied).unwrap();
+    let stored = stored("cca-8-repeated-out");
     let blocks = Blocks::read(&unsigned(&stored)).unwrap();
     assert!(blocks.signs.is_empty());
     let run = adder_run(&blocks).unwrap();
@@ -183,8 +159,7 @@ fn an_adders_lone_lines_need_no_signs() {
 #[test]
 #[ignore = "measures whole builds: just test-full"]
 fn an_adder_with_its_carry_in_inside_its_box_does_not_stack() {
-    let data = read_fixture("tests/fixtures/vert-adder-8-stacks.schem")
-        .expect("fixture is readable");
+    let data = fixture("vert-adder-8-stacks");
     assert!(Test::Adder.run(&Blocks::read(&data).unwrap()).passed());
     assert!(matches!(
         Test::Adder.stacking(&data),
@@ -198,7 +173,7 @@ fn an_adder_with_its_carry_in_inside_its_box_does_not_stack() {
 /// a 9-bit adder, every sum right.
 #[test]
 fn an_adder_stacks_by_its_box() {
-    let raw = read_fixture("tests/fixtures/rca-1-carry-in-east.schem").unwrap();
+    let raw = fixture("rca-1-carry-in-east");
     let found =
         app::recognize::probe::recognize_as(&raw, Some("adder")).unwrap();
     assert!(found.found.is_some(), "{:?}", found.problems);
@@ -224,8 +199,7 @@ fn an_adder_stacks_by_its_box() {
 #[test]
 #[ignore = "measures whole builds: just test-full"]
 fn an_adder_stacks_by_a_box_found_by_testing() {
-    let raw =
-        read_fixture("tests/fixtures/vert-adder-8-barrel-north.schem").unwrap();
+    let raw = fixture("vert-adder-8-barrel-north");
     let found =
         app::recognize::probe::recognize_as(&raw, Some("adder")).unwrap();
     assert!(found.found.is_some(), "{:?}", found.problems);
@@ -252,8 +226,7 @@ fn an_adder_stacks_by_a_box_found_by_testing() {
 #[test]
 #[ignore = "measures whole builds: just test-full"]
 fn an_adder_stacks_end_to_end_at_no_whole_pitch() {
-    let raw =
-        read_fixture("tests/fixtures/vert-adder-8-stacks-18-up.schem").unwrap();
+    let raw = fixture("vert-adder-8-stacks-18-up");
     let found =
         app::recognize::probe::recognize_as(&raw, Some("adder")).unwrap();
     assert!(found.found.is_some(), "{:?}", found.problems);
@@ -298,8 +271,7 @@ fn a_hex_adder_stacks_a_digit_every_2_blocks() {
 #[test]
 #[ignore = "measures whole builds: just test-full"]
 fn a_combinational_multiplier_tries_every_product() {
-    let raw = read_fixture("tests/fixtures/mult-8-diag-signed.schem")
-        .expect("fixture is readable");
+    let raw = fixture("mult-8-diag-signed");
     let data = standardize::standardize(&raw).unwrap();
     let blocks = Blocks::read(&data).unwrap();
     let Report::Ran(run) = Test::Multiplier.run(&blocks) else {
@@ -336,11 +308,7 @@ fn a_sequential_multiplier_is_pressed_to_calculate() {
 /// the sums across the seam find before the full test.
 #[test]
 fn an_adder_whose_carry_stops_at_its_edge_does_not_stack() {
-    let raw = read_fixture("tests/fixtures/alpha-rca.schem").unwrap();
-    let data = app::recognize::colours::with_colour_roles(
-        &standardize::tidy(&raw).unwrap(),
-    )
-    .unwrap();
+    let data = stored("alpha-rca");
     let Some(Stacking::Not { reason, .. }) = Test::Adder.stacking(&data) else {
         panic!("it stacks");
     };
@@ -377,7 +345,7 @@ fn a_build_is_known_for_what_it_does() {
 #[test]
 #[ignore = "measures whole builds: just test-full"]
 fn a_hex_adder_is_driven_digit_by_digit() {
-    let raw = read_fixture("tests/fixtures/hex-cca-8.schem").unwrap();
+    let raw = fixture("hex-cca-8");
     let data = standardize::standardize(&raw).unwrap();
     let blocks = Blocks::read(&data).unwrap();
     let interface = interface::read(&blocks);
@@ -406,7 +374,7 @@ fn a_hex_adder_is_driven_digit_by_digit() {
 /// out is optional, as a wider adder's is, so it adds.
 #[test]
 fn a_slice_without_a_carry_out_adds() {
-    let data = read_fixture("tests/fixtures/rca-slice-2-high.schem").unwrap();
+    let data = fixture("rca-slice-2-high");
     let report = Test::Adder.run(&Blocks::read(&data).unwrap());
     let Report::Ran(run) = report else {
         panic!("it did not run: {report:?}");
@@ -423,7 +391,7 @@ fn a_slice_without_a_carry_out_adds() {
 #[test]
 #[ignore = "measures whole builds: just test-full"]
 fn a_copy_may_cover_the_copy_below() {
-    let data = read_fixture("tests/fixtures/rca-slice-capped.schem").unwrap();
+    let data = fixture("rca-slice-capped");
     assert!(Test::Adder.run(&Blocks::read(&data).unwrap()).passed());
     let Some(Stacking::Stacks { step, .. }) = Test::Adder.stacking(&data)
     else {
@@ -570,7 +538,7 @@ fn an_alu_uses_operations_on_all_four_sign_lines() {
 #[test]
 #[ignore = "measures whole builds: just test-full"]
 fn an_alu_runs_each_operation_its_signs_name() {
-    let raw = read_fixture("tests/fixtures/alu-8-ops-raw.schem").unwrap();
+    let raw = fixture("alu-8-ops-raw");
     let blocks =
         prepare::prepare_for(&raw, Purpose::Standard { keep_paste: false })
             .unwrap()
@@ -614,8 +582,7 @@ fn an_alu_runs_each_operation_its_signs_name() {
 #[test]
 #[ignore = "measures whole builds: just test-full"]
 fn an_alus_inverted_carry_out_is_wrong() {
-    let raw =
-        read_fixture("tests/fixtures/alu-8-ops-inverted-carry.schem").unwrap();
+    let raw = fixture("alu-8-ops-inverted-carry");
     let blocks =
         prepare::prepare_for(&raw, Purpose::Standard { keep_paste: false })
             .unwrap()
@@ -649,7 +616,7 @@ fn an_alu_is_tried_on_operations_no_sign_names() {
 /// A register fixture as an upload standardizes it, as its file and its
 /// blocks.
 fn register(name: &str) -> (Vec<u8>, Blocks) {
-    let raw = read_fixture(&format!("tests/fixtures/{name}.schem")).unwrap();
+    let raw = fixture(name);
     let data =
         prepare::prepare_for(&raw, Purpose::Standard { keep_paste: false })
             .unwrap()
@@ -721,9 +688,7 @@ fn a_register_file_stacks_west_until_its_bus_runs_too_far() {
 /// make a wider register, as many as its lines reach.
 #[test]
 fn a_register_cell_with_its_driver_inside_its_box_stacks_without_it() {
-    let data =
-        read_fixture("tests/fixtures/register-1-driver-inside-box.schem")
-            .unwrap();
+    let data = fixture("register-1-driver-inside-box");
     let Some(Stacking::Wider { step, most, .. }) =
         Test::Register.stacking(&data)
     else {
@@ -738,9 +703,7 @@ fn a_register_cell_with_its_driver_inside_its_box_stacks_without_it() {
 /// Data changing as the lever turns off shows 4 ticks later, its latency.
 #[test]
 fn a_register_cell_that_takes_its_data_as_its_write_closes_is_timed_from_it() {
-    let data =
-        read_fixture("tests/fixtures/register-1-driver-inside-box.schem")
-            .unwrap();
+    let data = fixture("register-1-driver-inside-box");
     let blocks = Blocks::read(&data).unwrap();
     let timing = Test::Register
         .time(&blocks, &AtomicBool::new(false))
@@ -757,7 +720,7 @@ fn a_register_cell_that_takes_its_data_as_its_write_closes_is_timed_from_it() {
 /// each turned on and off, so it is no register, and is told so.
 #[test]
 fn a_register_cell_written_by_a_button_is_told_its_writes_are_levers() {
-    let data = read_fixture("tests/fixtures/register-1-button.schem").unwrap();
+    let data = fixture("register-1-button");
     let blocks = Blocks::read(&data).unwrap();
     let Report::Broken { reason } = Test::Register.run(&blocks) else {
         panic!("the button's register was simulated");
@@ -997,7 +960,7 @@ fn a_register_with_wide_cells_stacks_at_its_width() {
 /// every one of its 256 cases, the most negative giving itself.
 #[test]
 fn an_absolute_value_gives_each_inputs_magnitude() {
-    let raw = read_fixture("tests/fixtures/abs-8.schem").unwrap();
+    let raw = fixture("abs-8");
     let data =
         prepare::prepare_for(&raw, Purpose::Standard { keep_paste: false })
             .unwrap()
@@ -1018,7 +981,7 @@ fn an_absolute_value_gives_each_inputs_magnitude() {
 /// cases, 0 and the most negative giving themselves, and guessed as one.
 #[test]
 fn a_negator_gives_each_inputs_twos_complement() {
-    let raw = read_fixture("tests/fixtures/negator-8.schem").unwrap();
+    let raw = fixture("negator-8");
     let data =
         prepare::prepare_for(&raw, Purpose::Standard { keep_paste: false })
             .unwrap()
@@ -1038,7 +1001,7 @@ fn a_negator_gives_each_inputs_twos_complement() {
 /// one.
 #[test]
 fn a_carry_save_adder_gives_each_bits_sum_and_carry() {
-    let raw = read_fixture("tests/fixtures/csa-8.schem").unwrap();
+    let raw = fixture("csa-8");
     let data =
         prepare::prepare_for(&raw, Purpose::Standard { keep_paste: false })
             .unwrap()
@@ -1060,7 +1023,7 @@ fn a_carry_save_adder_gives_each_bits_sum_and_carry() {
 /// every one of its 256 cases, timed by its one output.
 #[test]
 fn a_parity_circuit_gives_whether_an_odd_number_of_bits_are_on() {
-    let raw = read_fixture("tests/fixtures/parity-8.schem").unwrap();
+    let raw = fixture("parity-8");
     let data =
         prepare::prepare_for(&raw, Purpose::Standard { keep_paste: false })
             .unwrap()
@@ -1084,7 +1047,7 @@ fn a_parity_circuit_gives_whether_an_odd_number_of_bits_are_on() {
 /// It is torchless 4-bit Hex To Binary, cfc02dcb, fixed by two blocks.
 #[test]
 fn a_hex_to_binary_converter_gives_each_digit_in_binary() {
-    let data = read_fixture("tests/fixtures/hex-bin-4-fixed.schem").unwrap();
+    let data = fixture("hex-bin-4-fixed");
     let found = app::recognize::probe::recognize(&data).unwrap();
     assert_eq!(
         found.found.as_deref(),
@@ -1113,7 +1076,7 @@ fn a_hex_to_binary_converter_gives_each_digit_in_binary() {
 /// guess and the simulation read it, and found so.
 #[test]
 fn a_hex_to_binary_converter_lowest_at_the_west_is_found_mirrored() {
-    let data = read_fixture("tests/fixtures/hex-bin-4-fixed.schem").unwrap();
+    let data = fixture("hex-bin-4-fixed");
     let data = schem::lines::without(&data).unwrap();
     let turn = turn::Turn {
         mirrored: true,
@@ -1135,7 +1098,7 @@ fn a_hex_to_binary_converter_lowest_at_the_west_is_found_mirrored() {
 /// it needs, so turns on at 7 too; probing finds its lines all the same.
 #[test]
 fn a_hex_to_binary_converter_wrong_on_five_digits_is_told_so() {
-    let data = read_fixture("tests/fixtures/hex-bin-4.schem").unwrap();
+    let data = fixture("hex-bin-4");
     let found = app::recognize::probe::recognize(&data).unwrap();
     assert_eq!(found.found, None);
     let blocks = Blocks::read(&found.file).unwrap();
@@ -1153,7 +1116,7 @@ fn a_hex_to_binary_converter_wrong_on_five_digits_is_told_so() {
 /// them.
 #[test]
 fn a_hex_input_spread_gives_its_digit_on_every_output() {
-    let data = read_fixture("tests/fixtures/hex-input-spread-8.schem").unwrap();
+    let data = fixture("hex-input-spread-8");
     let found = app::recognize::probe::recognize(&data).unwrap();
     assert_eq!(
         found.found.as_deref(),
@@ -1185,7 +1148,7 @@ fn a_hex_input_spread_gives_its_digit_on_every_output() {
 /// rest.
 #[test]
 fn a_hex_max_gives_the_largest_of_its_digits() {
-    let data = read_fixture("tests/fixtures/hex-max-8.schem").unwrap();
+    let data = fixture("hex-max-8");
     let found = app::recognize::probe::recognize(&data).unwrap();
     assert_eq!(
         found.found.as_deref(),
@@ -1210,7 +1173,7 @@ fn a_hex_max_gives_the_largest_of_its_digits() {
 /// other output.
 #[test]
 fn a_carry_out_gives_the_carry_of_every_sum() {
-    let raw = read_fixture("tests/fixtures/cout-8.schem").unwrap();
+    let raw = fixture("cout-8");
     let data =
         prepare::prepare_for(&raw, Purpose::Standard { keep_paste: false })
             .unwrap()
@@ -1236,7 +1199,7 @@ fn a_carry_out_gives_the_carry_of_every_sum() {
 fn one_lsb_sign_orders_the_buses_alongside() {
     // As an upload standardizes it, its blocks then all ones the
     // simulator models.
-    let raw = read_fixture("tests/fixtures/adder-8-lsb-top.schem").unwrap();
+    let raw = fixture("adder-8-lsb-top");
     let blocks =
         prepare::prepare_for(&raw, Purpose::Standard { keep_paste: false })
             .unwrap()
@@ -1265,7 +1228,7 @@ fn one_lsb_sign_orders_the_buses_alongside() {
 /// every difference comes out right, and the guess finds a subtractor.
 #[test]
 fn a_double_density_subtractor_takes_b_from_a() {
-    let raw = read_fixture("tests/fixtures/dd-cca-sub-16.schem").unwrap();
+    let raw = fixture("dd-cca-sub-16");
     let blocks =
         prepare::prepare_for(&raw, Purpose::Standard { keep_paste: false })
             .unwrap()
@@ -1316,8 +1279,7 @@ fn an_upload_turns_and_mirrors_a_build_to_lie_the_standard_way() {
             .unwrap()
     };
     for (name, category) in fixtures {
-        let raw =
-            read_fixture(&format!("tests/fixtures/{name}.schem")).unwrap();
+        let raw = fixture(name);
         let standard = upload(&raw);
         assert!(
             standard.turn.is_none(),
@@ -1338,10 +1300,10 @@ fn an_upload_turns_and_mirrors_a_build_to_lie_the_standard_way() {
         }
     }
     // A hex adder's dust may be entered from any side, so nothing turns it.
-    let raw = read_fixture("tests/fixtures/hex-cca-8.schem").unwrap();
+    let raw = fixture("hex-cca-8");
     assert!(upload(&raw).turn.is_none());
     // Mirrored, its bits would count from the top of the wrong column.
-    let raw = read_fixture("tests/fixtures/dd-cca-sub-16.schem").unwrap();
+    let raw = fixture("dd-cca-sub-16");
     let mirrored = turn::Turn {
         mirrored: true,
         quarters: 0,
@@ -1355,7 +1317,7 @@ fn an_upload_turns_and_mirrors_a_build_to_lie_the_standard_way() {
 
 /// A comparison fixture as an upload standardizes it.
 fn comparison(name: &str) -> Blocks {
-    let raw = read_fixture(&format!("tests/fixtures/{name}.schem")).unwrap();
+    let raw = fixture(name);
     prepare::prepare_for(&raw, Purpose::Standard { keep_paste: false })
         .unwrap()
         .blocks
@@ -1619,9 +1581,7 @@ fn swapped(data: &[u8], from: &str, to: &str) -> Vec<u8> {
 #[test]
 #[ignore = "measures whole builds: just test-full"]
 fn a_glass_output_is_read_from_the_repeater_on_it() {
-    let raw = read_fixture("tests/fixtures/cca-8-repeated-out.schem").unwrap();
-    let tidied = standardize::tidy(&raw).unwrap();
-    let stored = app::recognize::colours::with_colour_roles(&tidied).unwrap();
+    let stored = stored("cca-8-repeated-out");
     let glazed = swapped(
         &stored,
         "minecraft:yellow_concrete",
@@ -1649,7 +1609,7 @@ fn a_glass_output_is_read_from_the_repeater_on_it() {
 /// wider one and has both lines.
 #[test]
 fn a_one_bit_adder_without_its_lines_is_an_xor_gate() {
-    let raw = read_fixture("tests/fixtures/xor-1.schem").unwrap();
+    let raw = fixture("xor-1");
     let prepared =
         prepare::prepare_for(&raw, Purpose::Standard { keep_paste: false })
             .unwrap();
@@ -1669,7 +1629,7 @@ fn a_one_bit_adder_without_its_lines_is_an_xor_gate() {
 /// case right as one and every case wrong as an XNOR gate, its inverse.
 #[test]
 fn an_xor_gate_is_no_xnor_gate() {
-    let raw = read_fixture("tests/fixtures/xor-1.schem").unwrap();
+    let raw = fixture("xor-1");
     let prepared =
         prepare::prepare_for(&raw, Purpose::Standard { keep_paste: false })
             .unwrap();
@@ -1689,7 +1649,7 @@ fn an_xor_gate_is_no_xnor_gate() {
 #[test]
 #[ignore = "measures whole builds: just test-full"]
 fn an_xor_gate_stacks_up_into_wider_ones() {
-    let raw = read_fixture("tests/fixtures/xor-1.schem").unwrap();
+    let raw = fixture("xor-1");
     let prepared =
         prepare::prepare_for(&raw, Purpose::Standard { keep_paste: false })
             .unwrap();
@@ -1806,11 +1766,7 @@ fn a_2_wide_gates_stacking_is_pitch_2_west() {
 /// flicking it again changes nothing.
 #[test]
 fn a_build_is_stored_with_its_inputs_at_logical_0() {
-    let raw = read_fixture("tests/fixtures/cca-8-repeated-out.schem").unwrap();
-    let saved = app::recognize::colours::with_colour_roles(
-        &standardize::tidy(&raw).unwrap(),
-    )
-    .unwrap();
+    let saved = stored("cca-8-repeated-out");
     let blocks = Blocks::read(&saved).unwrap();
     let lever = blocks
         .iter()
@@ -1942,7 +1898,7 @@ fn a_64_bit_hex_adder_is_tested_by_its_patterns() {
 /// untested, pitch 2, and it is 2-wide stackable.
 #[test]
 fn a_1_wide_t_flip_flop_stacks_2_west() {
-    let data = read_fixture("tests/fixtures/t-flip-flop.schem").unwrap();
+    let data = fixture("t-flip-flop");
     assert_eq!(Blocks::read(&data).unwrap().size[0], 1);
     let stacking = Test::TFlipFlop.stacking(&data);
     let Some(Stacking::Wider { step, copies, .. }) = stacking else {
@@ -1957,8 +1913,7 @@ fn a_1_wide_t_flip_flop_stacks_2_west() {
 /// in.
 #[test]
 fn a_stack_that_fails_says_why_at_each_step() {
-    let raw =
-        read_fixture("tests/fixtures/rca-1-vert-output-out.schem").unwrap();
+    let raw = fixture("rca-1-vert-output-out");
     let in_place = Purpose::InPlace {
         standardize: false,
         conventional: true,

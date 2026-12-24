@@ -151,7 +151,7 @@ mod tests {
     fn build(category: &str, unaligned: bool) -> Build {
         Build {
             unaligned,
-            ..crate::search::tests::schematic(
+            ..crate::build::fixtures::schematic(
                 category,
                 Orientation::Horizontal,
                 &[],

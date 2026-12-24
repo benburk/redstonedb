@@ -420,63 +420,12 @@ fn versions(s: &Build) -> Vec<String> {
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
+mod tests {
     use super::*;
     use crate::{
-        build::{Credits, Entry, File, Specs, tag::Tag},
-        interface::{Encoding, Orientation},
+        build::{Credits, fixtures::schematic},
+        interface::Orientation,
     };
-
-    /// A build of `category` with nothing but its orientation and `tags`,
-    /// for tests elsewhere too.
-    pub(crate) fn schematic(
-        category: &str,
-        orientation: Orientation,
-        tags: &[&str],
-    ) -> Build {
-        Build {
-            id: String::new(),
-            category: category.to_owned(),
-            name: None,
-            specs: Specs {
-                width: Some(8),
-                orientation,
-                encoding: Some(Encoding::Binary),
-                ..Specs::default()
-            },
-            file: File {
-                size: (1, 1, 1),
-                conventional: true,
-                ..File::default()
-            },
-            entry: Entry {
-                visibility: crate::build::Visibility::Public,
-                ..Entry::default()
-            },
-            stacking: Vec::new(),
-            widened: Vec::new(),
-            stacked_from: None,
-            credits: Credits {
-                authors: vec!["embizone".to_owned()],
-                ..Credits::default()
-            },
-            built_on: None,
-            flags: Vec::new(),
-            description: None,
-            unverified: None,
-            status: crate::build::Status::default(),
-            operands: crate::build::Operands::Split,
-            unaligned: false,
-            tags: tags
-                .iter()
-                .map(|name| Tag {
-                    name: (*name).to_owned(),
-                    token: None,
-                    kind: crate::build::tag::Kind::Other,
-                })
-                .collect(),
-        }
-    }
 
     fn find(query: &str, s: &Build) -> bool {
         !matching(&parse(query), vec![s.clone()]).is_empty()

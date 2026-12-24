@@ -795,7 +795,7 @@ pub fn places(builds: &[Build]) -> HashMap<String, Place> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{interface::Orientation, search::tests::schematic};
+    use crate::{build::fixtures::schematic, interface::Orientation};
 
     fn build(category: &str, width: i64, ticks: Option<i64>) -> Build {
         let mut s = schematic(category, Orientation::Horizontal, &[]);

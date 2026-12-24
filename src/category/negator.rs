@@ -3,11 +3,10 @@
 //! while it is on, on an output as wide as A, or a bit wider, its top bit
 //! the borrow out of 0 − A, on whenever A is not 0.
 
-use crate::simulate::Rule;
 use anyhow::Result;
 
 use crate::{
-    category::test::BySpec,
+    category::test::{BySpec, operand_and_control},
     interface::{self, Interface},
     simulate::{
         bench::{Bench, Kind, Spec, mask},
@@ -21,19 +20,7 @@ use crate::{
 /// whether a bit flips, and the test patterns; each with its control line,
 /// if any, each way: −A, or A until the line turns on.
 pub(super) fn spec(interface: &Interface) -> Result<Spec> {
-    let control = |i: &usize| interface.inputs[*i].control();
-    let (lines, operands): (Vec<usize>, Vec<usize>) =
-        (0..interface.inputs.len()).partition(control);
-    let &[a] = operands.as_slice() else {
-        broken!("Operands: expected 1, found {}", operands.len());
-    };
-    if lines.len() > 1 {
-        broken!(
-            rule: Rule::TooManyControlLines;
-            "Control lines: expected at most 1, found {}",
-            lines.len()
-        );
-    }
+    let (a, line) = operand_and_control(interface)?;
     let width = interface.inputs[a].bits.len();
     let outputs: Vec<usize> = (0..interface.outputs.len()).collect();
     let bits: usize = outputs
@@ -46,15 +33,15 @@ pub(super) fn spec(interface: &Interface) -> Result<Spec> {
             width + 1
         );
     }
-    let pattern = match lines.first() {
-        Some(&line) => {
+    let pattern = match line {
+        Some(line) => {
             format!("A, or −A with {} on", interface.inputs[line].name)
         }
         None => "−A".to_owned(),
     };
-    let negated = lines.is_empty();
+    let negated = line.is_none();
     let mut inputs = vec![a];
-    inputs.extend(lines);
+    inputs.extend(line);
     let bench = Bench::new(inputs, outputs, &pattern);
     Ok(Spec {
         bench,

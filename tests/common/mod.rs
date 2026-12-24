@@ -13,6 +13,8 @@ use app::{
         prepare::{self, Purpose},
         publish,
     },
+    schem::Blocks,
+    standard::standardize,
 };
 use sqlx::{SqlitePool, sqlite::SqlitePoolOptions};
 
@@ -43,6 +45,19 @@ pub fn fixture(name: &str) -> Vec<u8> {
         .expect("fixture is readable");
     app::recognize::colours::with_colour_roles(&raw)
         .expect("fixture carries its roles")
+}
+
+/// The fixture `name` as the site stores it: markers out, box fitted, and
+/// status lines pink, since the fixtures predate that.
+pub fn stored(name: &str) -> Vec<u8> {
+    let tidied = standardize::tidy(&fixture(name)).expect("fixture tidies");
+    app::recognize::colours::with_colour_roles(&tidied)
+        .expect("fixture carries its roles")
+}
+
+/// The blocks of the fixture `name` as the site stores it; see [`stored`].
+pub fn blocks(name: &str) -> Blocks {
+    Blocks::read(&stored(name)).expect("fixture parses")
 }
 
 /// A conventional build's file kept where it lies: neither standardized

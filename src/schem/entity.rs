@@ -224,6 +224,21 @@ pub(super) fn sign(value: &Value) -> Option<(Pos, Vec<String>)> {
     Some((pos, lines))
 }
 
+/// The fields of the block entity `outer` that are its block's own: version
+/// 3 nests them in `Data`, version 2 keeps them beside its `Id`.
+fn own_fields(
+    outer: &mut HashMap<String, Value>,
+) -> &mut HashMap<String, Value> {
+    if matches!(outer.get("Data"), Some(Value::Compound(_))) {
+        let Some(Value::Compound(data)) = outer.get_mut("Data") else {
+            unreachable!("checked above");
+        };
+        data
+    } else {
+        outer
+    }
+}
+
 /// A sign's block entity with each line plain text, as the site writes
 /// signs: its words alone, however the line held them, such as in a text
 /// component's `extra` parts, with commas taken out, as words on a sign are
@@ -239,14 +254,7 @@ pub fn plain_sign(entity: &Value) -> Value {
     {
         return entity;
     }
-    let fields = if matches!(outer.get("Data"), Some(Value::Compound(_))) {
-        let Some(Value::Compound(data)) = outer.get_mut("Data") else {
-            unreachable!("checked above");
-        };
-        data
-    } else {
-        outer
-    };
+    let fields = own_fields(outer);
     for side in ["front_text", "back_text"] {
         if let Some(Value::Compound(text)) = fields.get_mut(side)
             && let Some(Value::List(lines)) = text.get_mut("messages")
@@ -356,14 +364,7 @@ pub fn with_output_signal(entity: &Value, strength: u8) -> Value {
     {
         return entity;
     }
-    let fields = if matches!(outer.get("Data"), Some(Value::Compound(_))) {
-        let Some(Value::Compound(data)) = outer.get_mut("Data") else {
-            unreachable!("checked above");
-        };
-        data
-    } else {
-        outer
-    };
+    let fields = own_fields(outer);
     fields.insert("OutputSignal".to_owned(), Value::Int(i32::from(strength)));
     entity
 }

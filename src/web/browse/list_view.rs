@@ -750,25 +750,7 @@ fn tag_filters(listing: &Listing, here: &HomeQuery) -> Markup {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{category::Flag, interface::Orientation};
-
-    fn adder(
-        design: Option<&str>,
-        flags: &[&'static str],
-        tags: &[&str],
-    ) -> Build {
-        let mut s = crate::search::tests::schematic(
-            "adder",
-            Orientation::Horizontal,
-            tags,
-        );
-        s.specs.design = design.map(str::to_owned);
-        s.flags = flags
-            .iter()
-            .map(|&name| Flag { name, label: name })
-            .collect();
-        s
-    }
+    use crate::build::fixtures::adder;
 
     fn shown(filters: &[Filter]) -> Vec<(&str, usize, Option<usize>)> {
         filters

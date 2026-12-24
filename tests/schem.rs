@@ -1,5 +1,7 @@
 //! Reading builds from their files, against the two stored adders.
 
+mod common;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use app::{
@@ -11,22 +13,11 @@ use app::{
     stack::{self, StackDirection},
     standard::standardize,
 };
+use common::{blocks, stored};
 
 fn raw(name: &str) -> Vec<u8> {
     std::fs::read(format!("tests/fixtures/{name}.schem"))
         .expect("fixture is readable")
-}
-
-/// A fixture as the site stores it: markers out, box fitted, and status
-/// lines pink, since the fixtures predate that.
-fn slice(name: &str) -> Vec<u8> {
-    let tidied = standardize::tidy(&raw(name)).expect("fixture tidies");
-    app::recognize::colours::with_colour_roles(&tidied)
-        .expect("fixture carries its roles")
-}
-
-fn blocks(name: &str) -> Blocks {
-    Blocks::read(&slice(name)).expect("fixture parses")
 }
 
 fn glass(blocks: &Blocks) -> usize {
@@ -58,8 +49,8 @@ fn tidying_takes_out_the_markers_and_fits_the_box() {
     let after = blocks("alpha-cla");
     assert_eq!(glass(&after), 0);
     assert!((0..3).all(|axis| after.size[axis] < before.size[axis]));
-    let again = standardize::tidy(&slice("alpha-cla")).unwrap();
-    assert_eq!(again, slice("alpha-cla"));
+    let again = standardize::tidy(&stored("alpha-cla")).unwrap();
+    assert_eq!(again, stored("alpha-cla"));
 }
 
 /// Corner markers of stained glass are markers too: a hex adder's two of
@@ -90,7 +81,7 @@ fn tidying_takes_out_markers_of_any_glass() {
 /// so, for the stacking guide to offer them.
 #[test]
 fn stacking_markers_sit_at_opposite_corners_of_the_box() {
-    let data = slice("rca-1-carry-in-east");
+    let data = stored("rca-1-carry-in-east");
     let west = StackDirection {
         west: 2,
         up: 0,
@@ -209,7 +200,7 @@ fn direction(text: &str) -> StackDirection {
 fn stacked_slices_form_one_wider_build() {
     let plan = [(direction("west=2"), 8)];
     let (data, size) =
-        stack::stack(&slice("alpha-rca-slice"), &plan, stack::Buses::own())
+        stack::stack(&stored("alpha-rca-slice"), &plan, stack::Buses::own())
             .unwrap();
     assert_eq!(size, [16, 6, 9]);
     let blocks = Blocks::read(&data).unwrap();
@@ -232,7 +223,7 @@ fn a_register_stacks_two_ways() {
         (direction("up=12,max=3"), 3),
     ];
     let (data, size) = stack::stack(
-        &slice("alpha-register"),
+        &stored("alpha-register"),
         &plan,
         stack::Buses::of(Kind::Register.copies(), Orientation::Horizontal),
     )
@@ -256,7 +247,7 @@ fn stacking_respects_the_limit() {
     let west = direction("west=2,max=4");
     assert!(
         stack::stack(
-            &slice("alpha-rca-slice"),
+            &stored("alpha-rca-slice"),
             &[(west, 4)],
             stack::Buses::own()
         )
@@ -264,7 +255,7 @@ fn stacking_respects_the_limit() {
     );
     assert!(
         stack::stack(
-            &slice("alpha-rca-slice"),
+            &stored("alpha-rca-slice"),
             &[(west, 5)],
             stack::Buses::own()
         )
@@ -280,11 +271,11 @@ fn stacking_respects_the_limit() {
 fn a_wrong_step_shows_where_copies_disagree() {
     let plan = [(direction("up=1"), 2)];
     assert!(
-        stack::stack(&slice("alpha-rca-slice"), &plan, stack::Buses::own())
+        stack::stack(&stored("alpha-rca-slice"), &plan, stack::Buses::own())
             .is_ok()
     );
     let review = stack::review(
-        &slice("alpha-rca-slice"),
+        &stored("alpha-rca-slice"),
         direction("up=1"),
         stack::Buses::own(),
     )
@@ -327,7 +318,7 @@ fn standardizing_twice_gives_the_same_bytes() {
 fn stacks_are_capped() {
     let plan = [(direction("west=2"), 65)];
     let err =
-        stack::stack(&slice("alpha-rca-slice"), &plan, stack::Buses::own())
+        stack::stack(&stored("alpha-rca-slice"), &plan, stack::Buses::own())
             .unwrap_err();
     assert!(err.to_string().contains("at most 64"), "{err}");
 }
@@ -552,7 +543,7 @@ fn a_stack_pastes_from_its_own_south_east_bottom_corner() {
     // Copies go west, north, and up from the first, which keeps the
     // south-east-bottom end, so the player stands as they did.
     let slice =
-        app::schem::paste_from_corner(&slice("alpha-rca-slice")).unwrap();
+        app::schem::paste_from_corner(&stored("alpha-rca-slice")).unwrap();
     let plan = [(direction("west=2"), 4)];
     let (stacked, _) =
         stack::stack(&slice, &plan, stack::Buses::own()).unwrap();
