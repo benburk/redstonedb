@@ -22,7 +22,7 @@ use crate::{
     category::{self, Category, Test},
     ingest::{details, jobs, prepare::Upload, results},
     interface::problem::{Problem, Rule},
-    recognize::probe::Recognition,
+    recognize::Recognition,
     simulate::Report,
     store::builds,
     web::{
@@ -345,7 +345,7 @@ async fn recognized(
     }
     let (data, meant) = (data.to_vec(), category.to_owned());
     let found = tokio::task::spawn_blocking(move || {
-        crate::recognize::probe::recognize_as(&data, Some(&meant))
+        crate::recognize::recognize_as(&data, Some(&meant))
     })
     .await;
     Some(match found {

@@ -396,7 +396,7 @@ fn a_failing_build_probed_again_keeps_its_nearest_reading() {
     let raw = std::fs::read("tests/fixtures/adder-16-split-no-carry-out.schem")
         .expect("fixture is readable");
     let data = app::standard::standardize::without_trapdoors(&raw).unwrap();
-    let (file, found) = app::recognize::probe::reprobe(&data, "adder")
+    let (file, found) = app::recognize::reprobe(&data, "adder")
         .unwrap()
         .expect("its test ran");
     assert!(!found);
@@ -410,11 +410,7 @@ fn a_failing_build_probed_again_keeps_its_nearest_reading() {
         .map(|port| port.bits.len())
         .collect();
     assert_eq!(operands, [16, 16]);
-    assert!(
-        app::recognize::probe::reprobe(&file, "adder")
-            .unwrap()
-            .is_none()
-    );
+    assert!(app::recognize::reprobe(&file, "adder").unwrap().is_none());
 }
 
 /// A 1-bit carry-save adder is wired as a full adder is, so evaluating its

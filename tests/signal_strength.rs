@@ -1,5 +1,5 @@
 use app::{
-    category::Test, interface, recognize::probe::recognize_as, schem::Blocks,
+    category::Test, interface, recognize::recognize_as, schem::Blocks,
     simulate::Report, standard::standardize,
 };
 

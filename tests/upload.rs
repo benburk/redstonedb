@@ -116,7 +116,7 @@ async fn a_new_version_that_is_recognized_verifies_a_build() {
 async fn a_wool_build_with_levers_on_lamps_is_recognized_as_built() {
     let raw = common::fixture("cca-8-wool-lamps");
     let recognition =
-        app::recognize::probe::recognize(&raw).expect("it can be probed");
+        app::recognize::recognize(&raw).expect("it can be probed");
     assert!(
         recognition.found.as_deref().is_some_and(
             |found| found.starts_with("an adder: all 131072 cases right")
@@ -140,7 +140,7 @@ async fn a_wool_build_with_levers_on_lamps_is_recognized_as_built() {
 #[ignore = "measures whole builds: just test-full"]
 async fn publishing_keeps_the_file_its_preview_evaluated() {
     let raw = common::fixture("cca-16-raw");
-    let coloured = app::recognize::probe::recognize(&raw).unwrap().file;
+    let coloured = app::recognize::recognize(&raw).unwrap().file;
     let analyzed = Upload::read(&coloured).unwrap();
     let ahead =
         prepare::rewrapped(analyzed.standard.as_ref().unwrap()).unwrap();
@@ -163,8 +163,7 @@ async fn publishing_keeps_the_file_its_preview_evaluated() {
 #[test]
 fn probing_a_hex_adder_finds_its_digits() {
     let recognition =
-        app::recognize::probe::recognize(&common::fixture("hex-cca-8"))
-            .unwrap();
+        app::recognize::recognize(&common::fixture("hex-cca-8")).unwrap();
     assert_eq!(
         recognition.found.as_deref(),
         Some("a hex adder: all 6400 cases right, A + B"),
@@ -225,7 +224,7 @@ async fn an_unaligned_build_is_kept_in_its_category() {
     ] {
         let raw =
             std::fs::read(format!("tests/fixtures/{name}.schem")).unwrap();
-        let recognized = app::recognize::probe::recognize(&raw).unwrap();
+        let recognized = app::recognize::recognize(&raw).unwrap();
         assert!(
             recognized.found.is_some(),
             "{name}: {:?}",
@@ -251,7 +250,7 @@ fn a_reading_that_leaves_out_digit_inputs_is_none() {
     let raw = std::fs::read("tests/fixtures/hex-adder-4-carry-in-broken.schem")
         .unwrap();
     let bare = app::schem::lines::with(&raw, None).unwrap();
-    let recognition = app::recognize::probe::recognize(&bare).unwrap();
+    let recognition = app::recognize::recognize(&bare).unwrap();
     assert_eq!(recognition.found, None);
     let problem = recognition.problems.last().unwrap();
     assert!(problem.message.contains("cases wrong"), "{problem:?}");
@@ -265,7 +264,7 @@ fn a_one_hexit_adder_needs_no_carry_in() {
     let raw =
         std::fs::read("tests/fixtures/hex-adder-4-no-carry-in.schem").unwrap();
     let bare = app::schem::lines::with(&raw, None).unwrap();
-    let recognition = app::recognize::probe::recognize(&bare).unwrap();
+    let recognition = app::recognize::recognize(&bare).unwrap();
     assert_eq!(
         recognition.found.as_deref(),
         Some("a hex adder: all 256 cases right, A + B"),
@@ -282,7 +281,7 @@ fn an_adder_whose_sum_reads_inverted_is_an_inverted_adder() {
     let raw =
         std::fs::read("tests/fixtures/inverted-adder-8-cca.schem").unwrap();
     let bare = app::schem::lines::with(&raw, None).unwrap();
-    let recognition = app::recognize::probe::recognize(&bare).unwrap();
+    let recognition = app::recognize::recognize(&bare).unwrap();
     assert_eq!(
         recognition.found.as_deref(),
         Some(
@@ -303,7 +302,7 @@ fn a_hex_adders_one_run_of_digits_is_both_operands() {
     )
     .unwrap();
     let bare = app::schem::lines::with(&raw, None).unwrap();
-    let recognition = app::recognize::probe::recognize(&bare).unwrap();
+    let recognition = app::recognize::recognize(&bare).unwrap();
     assert_eq!(
         recognition.found.as_deref(),
         Some("a hex adder: all 256 cases right, A + B"),
@@ -322,7 +321,7 @@ fn an_adders_output_bit_past_its_operands_is_its_carry_out() {
     let raw =
         std::fs::read("tests/fixtures/cca-10-carry-on-top.schem").unwrap();
     let bare = app::schem::lines::with(&raw, None).unwrap();
-    let recognition = app::recognize::probe::recognize(&bare).unwrap();
+    let recognition = app::recognize::recognize(&bare).unwrap();
     assert!(recognition.found.is_some(), "{:?}", recognition.problems);
     let blocks = app::schem::Blocks::read(&recognition.file).unwrap();
     let outputs: Vec<(Option<Role>, usize)> = app::interface::read(&blocks)

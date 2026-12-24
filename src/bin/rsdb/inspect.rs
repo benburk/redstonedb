@@ -14,7 +14,7 @@ use app::{
         inspect::{self, Run},
         repeater_outputs::{self, Output},
     },
-    recognize::probe,
+    recognize,
     schem::{self, Blocks, Pos},
     store::{builds, versions},
 };
@@ -203,7 +203,7 @@ fn print_lines(
     if no_probe {
         return Ok(());
     }
-    let recognition = probe::recognize_as(data, category)?;
+    let recognition = recognize::recognize_as(data, category)?;
     match &recognition.found {
         Some(found) => println!("recognized: {found}"),
         None => println!("recognized: nothing holds"),

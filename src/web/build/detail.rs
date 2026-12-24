@@ -352,7 +352,7 @@ async fn why_not_recognized(s: &Build, data: &[u8]) -> Vec<Problem> {
     let data = data.to_vec();
     // Probing simulates, so off the async threads.
     let recognized = tokio::task::spawn_blocking(move || {
-        crate::recognize::probe::recognize_as(&data, Some(&meant))
+        crate::recognize::recognize_as(&data, Some(&meant))
     })
     .await;
     match recognized {

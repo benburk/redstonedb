@@ -2,7 +2,7 @@ use app::{
     category::{Category, Test},
     ingest::{prepare::Upload, publish},
     interface::{self, Kept},
-    recognize::probe,
+    recognize,
     schem::{Blocks, lines},
     simulate::{Circuit, Report},
 };
@@ -14,7 +14,7 @@ async fn a_lever_on_an_output_keeps_both_buses_and_counts_the_repeater() {
     let raw = Blocks::read(data).unwrap();
     let reading = interface::read(&raw);
     assert_eq!(reading.outputs[0].bits.len(), 8);
-    let recognized = probe::recognize(data).unwrap();
+    let recognized = recognize::recognize(data).unwrap();
     assert!(recognized.found.is_some(), "{:?}", recognized.problems);
     let upload = Upload::read(&recognized.file).unwrap();
     let publish::Kept::Standard(prepared) =

@@ -3,23 +3,20 @@
 //! and every other lever a control line, each way given those roles and run
 //! through the ALU test.
 
-use super::{Fault, Order, Role, Roles, lengths, try_roles};
+use super::{Fault, Role, Roles, lengths, try_roles};
 use crate::{
     category::Test,
     interface::inspect::{self, Run},
+    recognize::order::Order,
     schem::{Blocks, Pos},
     simulate,
 };
 
-/// An ALU as probing found it: its operands A and B, its control lines, its
-/// output and status lines, the file carrying their roles, as the ALU test
-/// reads them, and that test's run.
+/// An ALU as probing found it: its operands A and B, the file carrying its
+/// lines' roles, as the ALU test reads them, and that test's run.
 pub struct AluProbed {
     pub a: Vec<Pos>,
     pub b: Vec<Pos>,
-    pub controls: Vec<Pos>,
-    pub output: Vec<Pos>,
-    pub status: Vec<Pos>,
     pub file: Vec<u8>,
     pub run: simulate::Run,
 }
@@ -76,9 +73,6 @@ pub fn alu(
                 return Ok(AluProbed {
                     a: a.clone(),
                     b: b.clone(),
-                    controls,
-                    output: out,
-                    status,
                     file,
                     run,
                 });
@@ -132,7 +126,7 @@ fn output_lines(
 
 #[cfg(test)]
 mod tests {
-    use crate::recognize::probe::{recognize, tests::uncoloured};
+    use crate::recognize::{fixtures::uncoloured, recognize};
 
     #[test]
     fn flags_can_line_up_with_each_other_or_the_result() {

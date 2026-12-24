@@ -3,10 +3,11 @@
 //! lines, tried in every order, each way given those roles and run through
 //! the multiplier test, the closest that ran kept when none holds.
 
-use super::{Fault, Order, Role, Roles, lengths, split, try_roles};
+use super::{Fault, Role, Roles, lengths, split, try_roles};
 use crate::{
     category::Test,
     interface::inspect::{self, Run},
+    recognize::order::Order,
     schem::Pos,
     simulate,
 };
@@ -127,7 +128,7 @@ fn orders(n: usize) -> Vec<Vec<usize>> {
 
 #[cfg(test)]
 mod tests {
-    use crate::recognize::probe::{recognize_as, tests::uncoloured};
+    use crate::recognize::{fixtures::uncoloured, recognize_as};
 
     /// A sequential multiplier, its one control line its calculate.
     #[test]

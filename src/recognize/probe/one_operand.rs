@@ -97,7 +97,7 @@ mod tests {
 
     use crate::{
         interface::colour,
-        recognize::probe::recognize_as,
+        recognize::recognize_as,
         schem::{self, Blocks, Pos},
     };
 

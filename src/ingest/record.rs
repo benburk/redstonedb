@@ -19,7 +19,7 @@ use anyhow::Result;
 use serde::Serialize;
 
 use crate::{
-    category::Test, ingest::prepare::Upload, interface, recognize::probe,
+    category::Test, ingest::prepare::Upload, interface, recognize,
     schem::Blocks, simulate::Report,
 };
 
@@ -103,7 +103,7 @@ pub fn line(subject: &Subject) -> Line {
             stored_test(&subject.data, category, *width)
         }),
     };
-    let recognition = match probe::recognize(&subject.data) {
+    let recognition = match recognize::recognize(&subject.data) {
         Ok(recognition) => recognition,
         Err(err) => {
             line.problems.push(format!("{err:#}"));

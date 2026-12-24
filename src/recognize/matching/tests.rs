@@ -1,4 +1,36 @@
 use super::*;
+use crate::{
+    interface::inspect,
+    recognize::{self, cleanup::simulatable, colours::operand_marks},
+    schem::lines,
+};
+
+impl Match {
+    /// The line filling the slot `name`, if any.
+    fn line(&self, name: &str) -> Option<&Line> {
+        self.lines.iter().find(|line| line.name == name)
+    }
+}
+
+/// The build in `data`, driven once and read as the category it comes
+/// closest to, as the site first reads one; `None` when its inputs and
+/// outputs break the conventions, or no category's slots fit its lines.
+fn read_closest(data: &[u8]) -> Option<Match> {
+    let blocks = simulated(data);
+    let report = inspect::inspect(&blocks);
+    if report.faults().next().is_some() {
+        return None;
+    }
+    let observed = observe(&blocks, &report).ok()?;
+    let colours = operand_marks(&blocks);
+    read_as(None, &blocks, &observed, true, Order::coloured(&colours))
+}
+
+/// The blocks of the file in `data` as it is simulated, without any roles.
+fn simulated(data: &[u8]) -> Blocks {
+    let data = simulatable(&lines::without(data).unwrap()).unwrap();
+    Blocks::read(&data).unwrap()
+}
 
 /// The fixture `name`, standardized as an upload is.
 fn fixture(name: &str) -> Vec<u8> {
@@ -20,8 +52,7 @@ fn unsigned(name: &str) -> Vec<u8> {
 
 /// The fixture `name` matched.
 fn matched(name: &str) -> Match {
-    recognize(&fixture(name))
-        .unwrap()
+    read_closest(&fixture(name))
         .unwrap_or_else(|| panic!("{name}: no category's slots fit"))
 }
 
@@ -83,7 +114,7 @@ fn an_alus_operations_are_found_by_their_settings() {
             false,
         ),
     ] {
-        let found = recognize(&unsigned(name)).unwrap().unwrap();
+        let found = read_closest(&unsigned(name)).unwrap();
         assert_eq!(
             (found.kind, found.wrong),
             (Kind::Alu, 0),
@@ -103,32 +134,6 @@ fn an_alus_operations_are_found_by_their_settings() {
         assert_eq!(carry_in.is_some(), carry, "{name}: {}", found.found());
         assert!(carry_in.is_none_or(|line| line.inverted), "{name}");
     }
-}
-
-/// An ALU whose control lines' signs name its operations is tested as they
-/// name them: one of more lines than matching observes every setting of is
-/// found, and one whose signed and and or are wrong in a few cases, or
-/// whose signs name operations its lines don't choose, has cases wrong.
-#[test]
-fn an_alu_is_tested_as_its_signs_name_its_operations() {
-    let found = matched("alu-8-ops-raw");
-    assert_eq!(
-        (found.kind, found.wrong),
-        (Kind::Alu, 0),
-        "{}",
-        found.found()
-    );
-    for op in ["add", "sub", "and", "shr", "asr"] {
-        assert!(found.label.contains(op), "no {op} in {}", found.label);
-    }
-    for name in ["alu-8-lines", "alu-8-extra-signs"] {
-        let found = matched(name);
-        assert_eq!(found.kind, Kind::Alu, "{name}: {}", found.found());
-        assert!(found.wrong > 0, "{name}: {}", found.found());
-    }
-    // Its signs taken out, it is more lines than are observed every way.
-    let unsigned = recognize(&unsigned("alu-8-ops-raw")).unwrap();
-    assert!(unsigned.is_none_or(|found| found.kind != Kind::Alu));
 }
 
 /// An adder whose carry out is normally on is an adder, its carry out
@@ -161,11 +166,7 @@ fn a_broken_adder_is_matched_as_an_adder_with_cases_wrong() {
         (width("A"), width("B"), width("carry in"), width("output")),
         (10, 10, 1, 11)
     );
-    let simulated = probe::simulatable(
-        &lines::without(&fixture("cca-10-bit-3-carry-lost")).unwrap(),
-    )
-    .unwrap();
-    let blocks = Blocks::read(&simulated).unwrap();
+    let blocks = simulated(&fixture("cca-10-bit-3-carry-lost"));
     let run = crate::category::Test::Adder
         .check_with(&blocks, found.interface(&blocks), false)
         .unwrap();
@@ -304,6 +305,7 @@ fn matching_agrees_with_probing() {
     let known: Vec<Kind> = CATEGORIES
         .iter()
         .map(|category| category.kind())
+        .filter(|&kind| kind != Kind::Alu)
         .chain([Kind::Subtractor, Kind::Decrementer, Kind::IncDec])
         .collect();
     let mut names: Vec<String> = std::fs::read_dir("tests/fixtures")
@@ -318,21 +320,22 @@ fn matching_agrees_with_probing() {
     let mut compared = 0;
     for name in names {
         let data = fixture(&name);
-        let probed = probe::recognize(&data)
+        let probed = recognize::recognize(&data)
             .unwrap()
             .found
             .and_then(|found| probed_kind(&found));
-        // A kind matching doesn't know yet, as an ALU, can't be compared.
+        // A kind matching doesn't read can't be compared, nor an ALU, whose
+        // test reads its operations from signs.
         if probed.is_some_and(|kind| !known.contains(&kind)) {
             continue;
         }
-        let found = recognize(&data).unwrap().filter(|found| found.wrong == 0);
+        let found = read_closest(&data).filter(|found| found.wrong == 0);
         let matched = found.as_ref().map(|found| found.kind);
         // Matching only identifies a build, on a few patterns; a bug they
         // miss is its kind's full test's to find, as probing's test, run
         // as that kind, finds it.
         let buggy = |kind: Kind| {
-            probe::recognize_as(&data, Some(kind.name()))
+            recognize::recognize_as(&data, Some(kind.name()))
                 .unwrap()
                 .problems
                 .iter()

@@ -22,7 +22,7 @@ use crate::{
         version::Checked,
     },
     interface::problem::{Problem, Rule},
-    recognize::probe::{self, Recognition},
+    recognize::{self, Recognition},
     web::app_state::AppState,
 };
 
@@ -184,21 +184,29 @@ pub fn start(
         // A file in blocks the simulator doesn't model, such as wool, is
         // read standardized, as publishing keeps it; one it can't run even
         // so is read as it came, saying why.
-        let recognition = probe::recognize_watched(&file, None, &mut trying)
-            .or_else(|err| {
-                let standard = Upload::read(&file)
-                    .ok()
-                    .and_then(|upload| upload.standard.ok())
-                    .ok_or(err)?;
-                probe::recognize_watched(&standard.data, None, &mut trying)
-            })
-            .unwrap_or_else(|err| Recognition {
-                file: file.clone(),
-                found: None,
-                read: false,
-                problems: vec![Problem::said(Rule::Other, format!("{err:#}"))],
-                lines: String::new(),
-            });
+        let recognition =
+            recognize::recognize_watched(&file, None, &mut trying)
+                .or_else(|err| {
+                    let standard = Upload::read(&file)
+                        .ok()
+                        .and_then(|upload| upload.standard.ok())
+                        .ok_or(err)?;
+                    recognize::recognize_watched(
+                        &standard.data,
+                        None,
+                        &mut trying,
+                    )
+                })
+                .unwrap_or_else(|err| Recognition {
+                    file: file.clone(),
+                    found: None,
+                    read: false,
+                    problems: vec![Problem::said(
+                        Rule::Other,
+                        format!("{err:#}"),
+                    )],
+                    lines: String::new(),
+                });
         set(Step::Preparing);
         let analyzed = Upload::read(&recognition.file)
             .map(|upload| Analyzed {

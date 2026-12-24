@@ -333,8 +333,7 @@ fn a_comparison_and_an_absolute_value_are_read_whole_from_their_files() {
 /// is never searched for stacking.
 #[test]
 fn a_parity_circuit_is_read_whole_from_its_file() {
-    let recognition =
-        app::recognize::probe::recognize(&uploaded("parity-8")).unwrap();
+    let recognition = app::recognize::recognize(&uploaded("parity-8")).unwrap();
     assert_eq!(
         recognition.found.as_deref(),
         Some("a parity circuit: all 256 cases right, xor of A's bits"),
@@ -364,7 +363,7 @@ fn a_parity_circuit_is_read_whole_from_its_file() {
 #[test]
 fn a_negator_is_read_whole_from_its_file() {
     let recognition =
-        app::recognize::probe::recognize(&uploaded("negator-8")).unwrap();
+        app::recognize::recognize(&uploaded("negator-8")).unwrap();
     assert_eq!(
         recognition.found.as_deref(),
         Some("a negator: all 256 cases right, −A"),
@@ -391,8 +390,7 @@ fn a_negator_is_read_whole_from_its_file() {
 /// carry, which share one row of outputs, told apart by what they show.
 #[test]
 fn a_carry_save_adder_is_read_whole_from_its_file() {
-    let recognition =
-        app::recognize::probe::recognize(&uploaded("csa-8")).unwrap();
+    let recognition = app::recognize::recognize(&uploaded("csa-8")).unwrap();
     assert_eq!(
         recognition.found.as_deref(),
         Some(
@@ -433,7 +431,7 @@ fn an_even_parity_circuit_is_not_a_parity_circuit() {
     .map(|(pos, state)| (pos, format!("minecraft:{state}")))
     .collect();
     let (even, _) = schem::edit_grown(&standard, &changes).unwrap();
-    let recognition = app::recognize::probe::recognize(&even).unwrap();
+    let recognition = app::recognize::recognize(&even).unwrap();
     assert!(
         !recognition
             .found

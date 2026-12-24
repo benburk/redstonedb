@@ -8,8 +8,7 @@ use crate::{
         details,
         prepare::{Purpose, Upload, prepare_for, rewrapped},
     },
-    interface,
-    recognize::probe,
+    interface, recognize,
     schem::{self, Blocks},
     store::{
         builds::{self, New},
@@ -148,20 +147,20 @@ pub(crate) async fn read_as(
 }
 
 /// The file in `data`, a build's of `category`, carrying the roles of its
-/// lines, when it carries none: the roles probing as its category finds,
-/// for a category the site recognizes builds of, its lines read loosely
-/// as a build kept as built may need, see [`probe::kept_roles`]; else, or
-/// when no probe's test runs, those its shapes give it, see
-/// [`interface::shaped_roles`]. Of two operands its test passes either
-/// way round, A is as [`probe::Order`] says, by its colours, as for any
-/// build. A file carrying roles comes back as it is.
+/// lines, when it carries none: the roles probing as its category finds, for
+/// a category the site recognizes builds of, its lines read loosely as a
+/// build kept as built may need, see [`recognize::kept_roles`]; else, or when
+/// no probe's test runs, those its shapes give it, see
+/// [`interface::shaped_roles`]. Of two operands its test passes either way
+/// round, A is as [`recognize::order::Order`] says, by its colours, as for
+/// any build. A file carrying roles comes back as it is.
 pub fn with_roles(data: &[u8], category: &str) -> Result<Vec<u8>> {
     let blocks = Blocks::read(data)?;
     if blocks.roles.is_some() {
         return Ok(data.to_vec());
     }
     let probed = match Kind::named(category) {
-        Some(kind) => probe::kept_roles(data, kind)?,
+        Some(kind) => recognize::kept_roles(data, kind)?,
         None => None,
     };
     let roles = probed.unwrap_or_else(|| interface::shaped_roles(&blocks));
@@ -181,7 +180,7 @@ pub async fn probed(data: &[u8], meant: &str) -> Result<Vec<u8>> {
     let (data, meant) = (data.to_vec(), meant.to_owned());
     // Probing simulates, so off the async threads.
     let coloured = tokio::task::spawn_blocking(move || {
-        match crate::recognize::probe::recognize_as(&data, Some(&meant)) {
+        match crate::recognize::recognize_as(&data, Some(&meant)) {
             Ok(recognition) if recognition.read => recognition.file,
             // One the simulator can't run, as with a block it doesn't
             // model, isn't recognized either.
