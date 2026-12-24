@@ -78,13 +78,15 @@ impl Inversions<'_> {
 /// switches for the build to stay synced and each output when it changes
 /// and settles, in ticks from t = 0, as the inputs the outputs wait
 /// longest on switch. With its `strength`, each data input says how
-/// weakly it may be driven, and with its `output_strengths`, each output
+/// weakly it may be driven, with its `on_strengths`, each binary
+/// comparator input those it may be on at, and with its `output_strengths`, each output
 /// its weakest and strongest. When any line reads inverted, each says
 /// whether it does.
 pub(crate) fn interface_section(
     analysis: &Analysis,
     timing: Option<&Timing>,
     strength: Option<&Strength>,
+    on_strengths: &[u8],
     output_strengths: &[OutputStrength],
     inversions: &Inversions,
 ) -> Markup {
@@ -134,7 +136,7 @@ pub(crate) fn interface_section(
                         }
                         @for entry in port_entries(inputs) {
                             tr {
-                                (line_cell(&entry, true, None))
+                                (line_cell(&entry, &notes(&entry, Some(on_strengths)), None))
                                 td class=(TABLE_CELL) { (bits(&entry)) }
                                 @if any_inverted { (inverted_cell(inverted(&entry, true))) }
                                 @if let Some(strength) = strength {
@@ -162,7 +164,7 @@ pub(crate) fn interface_section(
                         @for entry in port_entries(outputs) {
                             @let rows = bit_rows(&entry, timed_out(&entry), strengths_of(&entry));
                             tr {
-                                (line_cell(&entry, false, rows.as_ref().map(|rows| rows.ids.as_str())))
+                                (line_cell(&entry, &notes(&entry, None), rows.as_ref().map(|rows| rows.ids.as_str())))
                                 td class=(TABLE_CELL) { (bits(&entry)) }
                                 @if any_inverted { (inverted_cell(inverted(&entry, false))) }
                                 @if measured {
@@ -306,14 +308,12 @@ impl BitRows<'_> {
 }
 
 /// A line's name beside a swatch of the colour the site shows its role in,
-/// see [`colour::shown`], with what else it
-/// takes, such as a strength or being inverted, beneath. With `opens`, the
+/// see [`colour::shown`], with its `notes` beneath. With `opens`, the
 /// name is a button showing or hiding the rows those ids name.
-fn line_cell(entry: &PortEntry, input: bool, opens: Option<&str>) -> Markup {
+fn line_cell(entry: &PortEntry, notes: &str, opens: Option<&str>) -> Markup {
     let port = entry.ports[0];
     let dye = port.role.map_or("white", colour::shown);
     let [r, g, b, _] = blockrender::dye_color(dye);
-    let notes = notes(entry, input);
     html! {
         th scope="row" class={ (TABLE_CELL) " text-left font-normal" } {
             span class="flex items-start gap-2" {
@@ -530,18 +530,27 @@ fn port_entries(ports: &[Port]) -> Vec<PortEntry<'_>> {
         .collect()
 }
 
-/// What an input takes beyond its power, such as a strength, and lines
-/// signed twice.
-fn notes(entry: &PortEntry, input: bool) -> String {
+/// What an input takes beyond its power, such as a strength, `works` the
+/// strengths found to work for a binary comparator's, `None` for an output;
+/// and lines signed twice.
+fn notes(entry: &PortEntry, works: Option<&[u8]>) -> String {
     let port = entry.ports[0];
     let mut said: Vec<String> = entry
         .repeated
         .iter()
         .map(|name| format!("{name} signed twice"))
         .collect();
-    if input && let Some(power) = port.on_strength {
+    if let Some(works) = works
+        && let Some(power) = port.on_strength
+    {
+        // One not measured is known to work only as signed.
+        let works: Vec<u32> = works.iter().copied().map(u32::from).collect();
+        let power = match works.as_slice() {
+            [] | [_] => power.to_string(),
+            several => ranges(several),
+        };
         said.push(format!("on at signal strength {power}"));
-    } else if input && !port.signal_strength {
+    } else if works.is_some() && !port.signal_strength {
         let strength =
             entry.ports.iter().map(|p| p.strength).max().unwrap_or(1);
         if strength > 1 {
@@ -549,4 +558,36 @@ fn notes(entry: &PortEntry, input: bool) -> String {
         }
     }
     said.join(" · ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A binary comparator input says the strengths found to work, those
+    /// together as a run, or the one signed when none were measured; an
+    /// output says nothing of any.
+    #[test]
+    fn a_binary_comparator_input_says_which_strengths_work() {
+        let port = Port {
+            name: "A".to_owned(),
+            role: Some(Role::Operand(0)),
+            labelled: false,
+            bits: Vec::new(),
+            strength: 1,
+            on_strength: Some(3),
+            words: Vec::new(),
+            signal_strength: false,
+        };
+        let entry = PortEntry {
+            name: "A".to_owned(),
+            ports: vec![&port],
+            repeated: Vec::new(),
+        };
+        let said = |works| notes(&entry, works);
+        assert_eq!(said(Some(&[])), "on at signal strength 3");
+        assert_eq!(said(Some(&[3])), "on at signal strength 3");
+        assert_eq!(said(Some(&[2, 3, 4, 7])), "on at signal strength 2–4, 7");
+        assert_eq!(said(None), "");
+    }
 }

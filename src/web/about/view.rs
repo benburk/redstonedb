@@ -152,7 +152,7 @@ pub fn recognized(viewer: Option<&User>) -> Markup {
                     "need a lever on the side of a solid block, a lamp too. Dust on top of the block or underneath it is fine. \
                      There has to be room for a repeater where the lever is, so a bus could drive it instead. \
                      An input taking a strength from 0 to 15, a hex digit, is a comparator with air behind it, \
-                     giving out into the build. For a binary bus, put 1ss (or the required strength) on a sign below the empty input side, on the comparator’s support block. The whole bus then uses 0 for off and that strength for on.",
+                     giving out into the build. A build no hex category fits is tried with each such input a bit instead, 0 for off and one strength for on, every strength from 15 down, and the first that works is put on a sign. To say it yourself, put 1ss (or the required strength) on a sign below the empty input side, on the comparator’s support block. The whole bus then uses 0 for off and that strength for on.",
                     &["input", "repeater", "data-dust-on-top", "input-dust-below", "strength-input"],
                 ))
                 (rule(

@@ -64,6 +64,15 @@ impl Report {
         }
     }
 
+    /// The strengths its binary comparator inputs may be on at, once
+    /// measured.
+    pub fn on_strengths(&self) -> &[u8] {
+        match self {
+            Report::Ran(run) => &run.on_strengths,
+            _ => &[],
+        }
+    }
+
     /// How strong its outputs are, once measured.
     pub fn output_strengths(&self) -> &[OutputStrength] {
         match self {
@@ -134,6 +143,11 @@ pub struct Run {
     /// data inputs may be driven.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub strength: Option<Strength>,
+    /// For a stateless build that gets every case right, the strengths its
+    /// binary comparator inputs may all be on at, weakest first; empty for
+    /// one with none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub on_strengths: Vec<u8>,
     /// For a stateless build that gets every case right, the weakest and
     /// strongest strength of each output through its cases.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

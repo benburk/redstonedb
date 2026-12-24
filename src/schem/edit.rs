@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use anyhow::Result;
 
-use super::{self as schem, AIR, Blocks, Pos};
+use super::{self as schem, AIR, Blocks, Direction, Pos};
 
 impl Blocks {
     /// Every block but air, by position.
@@ -59,6 +59,34 @@ impl Blocks {
         let grown =
             self.reboxed_with(&grid, low, size, &HashMap::new(), moves)?;
         Ok((grown, low.map(|n| -n)))
+    }
+
+    /// The blocks with a wall sign at each key of `signs`, on the block it
+    /// faces away from, its front reading the lines given, in place of what
+    /// was there, their box grown to hold them.
+    pub fn with_wall_signs(
+        &self,
+        signs: &BTreeMap<Pos, (Direction, Vec<String>)>,
+    ) -> Result<Blocks> {
+        let changes = signs
+            .iter()
+            .map(|(&pos, (facing, _))| {
+                let state = format!(
+                    "minecraft:oak_wall_sign[facing={facing},waterlogged=false]"
+                );
+                (pos, state)
+            })
+            .collect();
+        let (grown, shift) = self.edited_grown(&changes, &HashMap::new())?;
+        let mut nbt = grown.nbt()?;
+        let mut entities = nbt.take_entities();
+        for (pos, (_, lines)) in signs {
+            let at = [0, 1, 2].map(|axis| pos[axis] + shift[axis]);
+            entities.retain(|entity| schem::entity_pos(entity) != Some(at));
+            entities.push(nbt.sign_entity(at, lines));
+        }
+        nbt.write_blocks([0; 3], grown.size, &grown.grid(), entities)?;
+        Blocks::of(nbt)
     }
 
     /// `grid`, in these blocks' own positions, in a box of `size` whose

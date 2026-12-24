@@ -76,6 +76,57 @@ pub(crate) fn measure(
     Ok(Some(Strength { input: weakest }))
 }
 
+/// The strengths, weakest first, `blocks`' binary comparator inputs may
+/// all be on at together, with every one of `cases` right, as `got` has
+/// them at the one signed: a comparator may need exactly one, so each is
+/// tried, on the telling cases and then, coming out right, on every case.
+/// Empty for a build with no such input, those of two strengths, or
+/// presses.
+pub(crate) fn on_strengths(
+    blocks: &Blocks,
+    interface: &Interface,
+    bench: &Bench,
+    cases: &[Case],
+    got: &[Value],
+) -> Result<Vec<u8>> {
+    let signed: Vec<(usize, u8)> = interface
+        .inputs
+        .iter()
+        .enumerate()
+        .filter_map(|(port, input)| Some((port, input.on_strength?)))
+        .collect();
+    let Some(&(_, on)) = signed.first() else {
+        return Ok(Vec::new());
+    };
+    if signed.iter().any(|&(_, s)| s != on) || bench.press.is_some() {
+        return Ok(Vec::new());
+    }
+    let mut circuit = Circuit::new(blocks, interface)?;
+    let mut look = |power: u8, cases: &[Case]| -> Result<Vec<Value>> {
+        for &(port, _) in &signed {
+            circuit.drive_at(port, power)?;
+        }
+        observe(&mut circuit, interface, bench, cases)
+    };
+    let same = |got: &[Value], want: &[Value]| {
+        got.iter()
+            .zip(want)
+            .all(|(got, want)| got & bench.care == want & bench.care)
+    };
+    let (telling, _) = paired(&bench.widths(interface));
+    let right = look(on, &telling)?;
+    let mut works = Vec::new();
+    for power in 1..=15 {
+        if power == on
+            || same(&look(power, &telling)?, &right)
+                && same(&look(power, cases)?, got)
+        {
+            works.push(power);
+        }
+    }
+    Ok(works)
+}
+
 /// Runs `cases` through `circuit` as `bench` drives them, reading what
 /// comes out.
 fn observe(

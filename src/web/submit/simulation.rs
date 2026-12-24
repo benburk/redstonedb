@@ -446,6 +446,7 @@ fn taken_out(
         return said;
     };
     said.extend(read_out(data, found));
+    said.extend(read_as_bits(original.unwrap_or(data), found));
     let buses = crate::stack::Buses::own();
     if let Ok(Some(pruned)) = crate::recognize::roles::prune(found, &[], buses)
     {
@@ -489,6 +490,28 @@ fn read_out(data: &[u8], found: &[u8]) -> Vec<String> {
         ));
     }
     said
+}
+
+/// What reading `original`'s comparator inputs as bits added to `found`, a
+/// sentence for its author to put right, when they meant hex digits or
+/// another strength; `None` where their own signs say it, or none are.
+fn read_as_bits(original: &[u8], found: &[u8]) -> Option<String> {
+    let strengths = |data: &[u8]| -> Vec<u8> {
+        crate::schem::Blocks::read(data).map_or_else(
+            |_| Vec::new(),
+            |blocks| {
+                let inputs = crate::interface::read(&blocks).inputs;
+                inputs.iter().filter_map(|port| port.on_strength).collect()
+            },
+        )
+    };
+    let signed = strengths(original);
+    let power = strengths(found).into_iter().find(|s| !signed.contains(s))?;
+    Some(format!(
+        "Comparator inputs read as bits, on at signal strength {power}, and \
+         signed {power}ss: no hex category fits them. Sign them yourself for \
+         another strength."
+    ))
 }
 
 /// What takes the timing's place when there is none to show: nothing.

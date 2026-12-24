@@ -9,8 +9,8 @@ use crate::interface::problem::{Problem, Rule};
 use std::collections::BTreeMap;
 
 use super::{
-    Fault, Order, Roles, alu, digits, hex_adder, multiplier, one_operand,
-    register, sequential, shape::Shape, shifter,
+    Fault, Order, Roles, alu, binary::binary, digits, hex_adder, multiplier,
+    one_operand, register, sequential, shape::Shape, shifter,
 };
 use crate::{
     category::{Kind, Probe, Probing, Test},
@@ -216,6 +216,9 @@ fn probed_kind(meant: &str) -> Option<Kind> {
 /// them only as they lie, as a hex to binary converter's does. Matching
 /// tries every bus both ways round itself, and marks the order it finds.
 ///
+/// A build that is none so, its comparator inputs taken for hex digits, is
+/// tried with them as bits, see [`Subject::bits`].
+///
 /// It runs within the time the site gives a build, see
 /// [`simulate::budget::limited`]: once that runs out, it is recognized as
 /// none, saying so.
@@ -244,7 +247,8 @@ fn laid(
     trying: &mut dyn FnMut(Kind, usize),
     reorient: bool,
 ) -> anyhow::Result<Recognition> {
-    let meant: Option<Option<Kind>> = meant.map(probed_kind);
+    let named = meant;
+    let meant: Option<Option<Kind>> = named.map(probed_kind);
     let subject = Subject::of(data)?;
     let mut problems = subject.problems()?;
     if !problems.is_empty() {
@@ -259,6 +263,9 @@ fn laid(
         None => shape.could_be(kind, how, test),
     };
     if meant.is_none() && !Kind::probed().iter().any(fits) {
+        if reorient && let Some(found) = subject.bits(None, &[], trying)? {
+            return Ok(found);
+        }
         problems.push(Problem::said(
             Rule::Lines,
             format!(
@@ -319,6 +326,12 @@ fn laid(
         let reading = (found.data_inputs(), file, found.found());
         return Ok(subject.accept(found.kind, reading));
     }
+    if reorient
+        && any
+        && let Some(found) = subject.bits(named, &faults, trying)?
+    {
+        return Ok(found);
+    }
     // Its lines fitting none of the kinds whose fault would be shown, the
     // first other try that ran is, else the first other's.
     let shown = fault.or_else(|| {
@@ -366,6 +379,30 @@ fn shaped(data: &[u8]) -> Vec<u8> {
 }
 
 impl Subject {
+    /// It recognized with its comparator inputs read as bits rather than
+    /// hex digits, see [`binary`], as the category named `meant`, when
+    /// given; `None` when it is none so either, or when one of `faults`,
+    /// its tries with them as digits, came near enough that it is a build
+    /// of digits gone wrong: such a one may still do something plainer
+    /// with bits, as a hex adder dropping a carry ORs them.
+    fn bits(
+        &self,
+        meant: Option<&str>,
+        faults: &[(Kind, Fault)],
+        trying: &mut dyn FnMut(Kind, usize),
+    ) -> anyhow::Result<Option<Recognition>> {
+        if faults
+            .iter()
+            .any(|(kind, fault)| kind.digit_inputs() && fault.near().is_some())
+        {
+            return Ok(None);
+        }
+        let kind = meant.and_then(probed_kind);
+        binary(&self.blocks, &self.report, kind, |signed| {
+            laid(signed, meant, trying, true)
+        })
+    }
+
     /// It read as a kind matching reads, or a register, its buses bent
     /// too, as operands split in two or outputs unevenly spaced, every case
     /// right: the first such kind, of those probing tries, or only the kind
@@ -899,17 +936,9 @@ fn fault_of<'f>(
         return of(kind);
     }
     let buttons = blocks.switches().iter().any(|switch| switch.button);
-    let share = |fault: &Fault| match fault {
-        Fault::Wrong { wrong, cases, .. }
-            if *cases > 0 && wrong * 4 <= cases * 3 =>
-        {
-            Some((*wrong, *cases))
-        }
-        _ => None,
-    };
     let mut nearest: Option<(&Fault, (u64, u64))> = None;
     for (_, fault) in faults {
-        let Some((wrong, cases)) = share(fault) else {
+        let Some((wrong, cases)) = fault.near() else {
             continue;
         };
         let nearer = nearest.is_none_or(|(_, (w, c))| {

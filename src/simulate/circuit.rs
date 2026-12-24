@@ -342,15 +342,29 @@ impl Circuit {
     }
 
     /// Drives input `port`'s levers at `power` from now on, as a comparator
-    /// pointing into each block would, each on now set so at once. Only
+    /// pointing into each block would, or the comparators of a binary input
+    /// so when they are on, each on now set so at once. Only
     /// Redpiler sets a strength, so a build it couldn't compile can't be
     /// driven so.
     pub fn drive_at(&mut self, port: usize, power: u8) -> Result<()> {
         let Some(compiler) = &mut self.compiler else {
             bail!("A build running block by block can't be driven weakly.");
         };
-        let Drive::Levers(levers) = &mut self.inputs[port] else {
-            bail!("A signal-strength input takes its value as its strength.");
+        let levers = match &mut self.inputs[port] {
+            Drive::Levers(levers) => levers,
+            Drive::Strengths(drivers, Some(on)) => {
+                *on = power;
+                for driver in drivers.iter_mut().filter(|d| d.value > 0) {
+                    compiler.set_power(driver.lever, power);
+                    driver.value = power;
+                }
+                return Ok(());
+            }
+            Drive::Strengths(_, None) => {
+                bail!(
+                    "A signal-strength input takes its value as its strength."
+                )
+            }
         };
         for lever in levers.iter_mut().filter(|lever| !lever.button) {
             lever.power = power;

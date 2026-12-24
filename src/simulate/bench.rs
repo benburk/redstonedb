@@ -219,6 +219,14 @@ impl Spec {
             )
             .ok()
             .flatten();
+            run.on_strengths = super::strength::on_strengths(
+                blocks,
+                interface,
+                &self.bench,
+                &cases,
+                &got,
+            )
+            .unwrap_or_default();
         }
         Ok(run)
     }

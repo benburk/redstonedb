@@ -245,6 +245,54 @@ impl Nbt {
         Value::Compound(entity)
     }
 
+    /// A sign's block entity at `pos`, its front reading `lines`, at most
+    /// four, laid out as this file lays its entities out: since 1.20 a
+    /// sign's lines are in `front_text`, before it in `Text1` to `Text4`,
+    /// and each is JSON until 1.21.5, a plain string since.
+    pub fn sign_entity(&self, pos: Pos, lines: &[String]) -> Value {
+        let int = |key: &str| match self.body.get(key) {
+            Some(Value::Int(n)) => *n,
+            _ => 0,
+        };
+        let version = int("DataVersion");
+        let text = |line: &str| {
+            Value::String(if version >= 4325 {
+                line.to_owned()
+            } else {
+                serde_json::Value::from(line).to_string()
+            })
+        };
+        let lines =
+            [0, 1, 2, 3].map(|i| text(lines.get(i).map_or("", String::as_str)));
+        let fields: HashMap<String, Value> = if version >= 3463 {
+            let front = HashMap::from([
+                ("messages".to_owned(), Value::List(lines.to_vec())),
+                ("color".to_owned(), Value::String("black".to_owned())),
+                ("has_glowing_text".to_owned(), Value::Byte(0)),
+            ]);
+            HashMap::from([("front_text".to_owned(), Value::Compound(front))])
+        } else {
+            ["Text1", "Text2", "Text3", "Text4"]
+                .map(str::to_owned)
+                .into_iter()
+                .zip(lines)
+                .collect()
+        };
+        let mut entity = HashMap::from([
+            ("Id".to_owned(), Value::String("minecraft:sign".to_owned())),
+            (
+                "Pos".to_owned(),
+                Value::IntArray(IntArray::new(pos.to_vec())),
+            ),
+        ]);
+        if int("Version") >= 3 {
+            entity.insert("Data".to_owned(), Value::Compound(fields));
+        } else {
+            entity.extend(fields);
+        }
+        Value::Compound(entity)
+    }
+
     /// Removes and returns the block entities, such as signs.
     pub fn take_entities(&mut self) -> Vec<Value> {
         match block_fields(&mut self.body).remove("BlockEntities") {

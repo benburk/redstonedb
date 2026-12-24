@@ -25,6 +25,7 @@ use crate::{
 pub(crate) use crate::schem::lines::{Role, Roles};
 
 mod alu;
+mod binary;
 mod digits;
 mod hex_adder;
 mod multiplier;
@@ -115,6 +116,20 @@ impl Fault {
     /// Whether the kind's test ran, getting cases wrong.
     pub fn ran(&self) -> bool {
         matches!(self, Fault::Wrong { .. })
+    }
+
+    /// The cases it got wrong, of how many, when its test ran and got at
+    /// least a quarter right: its lines read surely enough as that kind's
+    /// that it is a build of it gone wrong.
+    pub fn near(&self) -> Option<(u64, u64)> {
+        match self {
+            Fault::Wrong { wrong, cases, .. }
+                if *cases > 0 && wrong * 4 <= cases * 3 =>
+            {
+                Some((*wrong, *cases))
+            }
+            _ => None,
+        }
     }
 
     /// The file carrying the roles of the try that got cases wrong, so its

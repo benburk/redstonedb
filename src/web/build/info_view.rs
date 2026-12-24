@@ -103,7 +103,7 @@ pub fn build_info(
                         None,
                     ))
                 }
-                Ok(file) => (interface_section(&file.analysis, report.and_then(Report::timing), report.and_then(Report::strength), report.map_or(&[], Report::output_strengths), &Inversions {
+                Ok(file) => (interface_section(&file.analysis, report.and_then(Report::timing), report.and_then(Report::strength), report.map_or(&[], Report::on_strengths), report.map_or(&[], Report::output_strengths), &Inversions {
                     category: &s.category,
                     flags: &flag_names,
                     found: report.map_or(&[], Report::inverted),

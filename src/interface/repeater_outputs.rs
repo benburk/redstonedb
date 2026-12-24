@@ -75,7 +75,7 @@ impl Output {
 }
 
 /// Whether `state` is air of any kind.
-fn is_air(state: &str) -> bool {
+pub(crate) fn is_air(state: &str) -> bool {
     matches!(schem::short(state), "air" | "cave_air" | "void_air")
 }
 

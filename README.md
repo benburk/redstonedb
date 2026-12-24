@@ -27,7 +27,7 @@ Recognized so far: adders, hex adders, subtractors, ALUs, multipliers, carry-sav
 Each type of build has an input and output contract. RedstoneDB finds a build's inputs and outputs, then tries its lines in different roles and orders until they fit a type's truth table. No particular colours or signs are needed.
 
 - **Outputs** are repeaters or comparators that power nothing: the block in front of each is air.
-- **Inputs** are levers on the side of a solid block, with room for a repeater there so a bus could drive it. A hex-digit input is a comparator with air behind it.
+- **Inputs** are levers on the side of a solid block, with room for a repeater there so a bus could drive it. A comparator with air behind it is an input too, a hex digit or a bit, whichever fits a type's truth table.
 - **Stacking** is checked by `//rstack`ing copies west or up and testing the result.
 
 A build that doesn't fit still goes up, untested, with a note on what's in the way; upload a fixed version later and it's verified. The full rules, with pictures, are on the site: [How builds are recognized](https://redstonedb.com/about/recognized).
