@@ -157,7 +157,7 @@ pub(super) async fn refresh_one(
 
 /// Finds build `id`'s lines' roles again, probing its current file as its
 /// category, as an upload's are found, and keeps them as
-/// [`app::recognize::probe::reprobe`] chooses; says when it wasn't found
+/// [`app::recognize::reprobe`] chooses; says when it wasn't found
 /// as its category, and which roles it kept.
 async fn reprobe(db: &SqlitePool, id: &str) -> Result<()> {
     let s = load(db, id).await?;
@@ -169,7 +169,7 @@ async fn reprobe(db: &SqlitePool, id: &str) -> Result<()> {
         .context("schematic vanished")?;
     let category = s.category.clone();
     let reprobed = tokio::task::spawn_blocking(move || {
-        app::recognize::probe::reprobe(&data, &category)
+        app::recognize::reprobe(&data, &category)
     })
     .await??;
     let kept = match reprobed {

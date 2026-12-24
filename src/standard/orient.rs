@@ -178,7 +178,7 @@ mod tests {
                 &crate::schem::turn::turned(&data, turn).unwrap(),
             )
             .unwrap();
-            let probed = crate::recognize::probe::recognize(&built).unwrap();
+            let probed = crate::recognize::recognize(&built).unwrap();
             assert!(probed.found.is_some(), "{:?}", probed.problems);
             let blocks = Blocks::read(&probed.file).unwrap();
             let lowest = blocks.roles.as_ref().unwrap().1.clone();
@@ -194,7 +194,7 @@ mod tests {
     #[test]
     fn a_build_with_no_a_turns_by_its_control_line() {
         let data = std::fs::read("tests/fixtures/t-flip-flop.schem").unwrap();
-        let probed = crate::recognize::probe::recognize(&data).unwrap();
+        let probed = crate::recognize::recognize(&data).unwrap();
         assert!(probed.found.is_some(), "{:?}", probed.problems);
         for quarters in 0..4 {
             let turn = Turn {

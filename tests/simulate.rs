@@ -174,8 +174,7 @@ fn an_adder_with_its_carry_in_inside_its_box_does_not_stack() {
 #[test]
 fn an_adder_stacks_by_its_box() {
     let raw = fixture("rca-1-carry-in-east");
-    let found =
-        app::recognize::probe::recognize_as(&raw, Some("adder")).unwrap();
+    let found = app::recognize::recognize_as(&raw, Some("adder")).unwrap();
     assert!(found.found.is_some(), "{:?}", found.problems);
     let coloured = found.file;
     let standard = prepare::prepare_for(
@@ -200,8 +199,7 @@ fn an_adder_stacks_by_its_box() {
 #[ignore = "measures whole builds: just test-full"]
 fn an_adder_stacks_by_a_box_found_by_testing() {
     let raw = fixture("vert-adder-8-barrel-north");
-    let found =
-        app::recognize::probe::recognize_as(&raw, Some("adder")).unwrap();
+    let found = app::recognize::recognize_as(&raw, Some("adder")).unwrap();
     assert!(found.found.is_some(), "{:?}", found.problems);
     let coloured = found.file;
     let standard = prepare::prepare_for(
@@ -227,8 +225,7 @@ fn an_adder_stacks_by_a_box_found_by_testing() {
 #[ignore = "measures whole builds: just test-full"]
 fn an_adder_stacks_end_to_end_at_no_whole_pitch() {
     let raw = fixture("vert-adder-8-stacks-18-up");
-    let found =
-        app::recognize::probe::recognize_as(&raw, Some("adder")).unwrap();
+    let found = app::recognize::recognize_as(&raw, Some("adder")).unwrap();
     assert!(found.found.is_some(), "{:?}", found.problems);
     let standard = prepare::prepare_for(
         &found.file,
@@ -1006,7 +1003,7 @@ fn a_carry_save_adder_gives_each_bits_sum_and_carry() {
         prepare::prepare_for(&raw, Purpose::Standard { keep_paste: false })
             .unwrap()
             .data;
-    let probed = app::recognize::probe::recognize(&data).unwrap().file;
+    let probed = app::recognize::recognize(&data).unwrap().file;
     let blocks = Blocks::read(&probed).unwrap();
     let Report::Ran(run) = Test::CarrySaveAdder.run(&blocks) else {
         panic!("the carry-save adder was not simulated");
@@ -1048,7 +1045,7 @@ fn a_parity_circuit_gives_whether_an_odd_number_of_bits_are_on() {
 #[test]
 fn a_hex_to_binary_converter_gives_each_digit_in_binary() {
     let data = fixture("hex-bin-4-fixed");
-    let found = app::recognize::probe::recognize(&data).unwrap();
+    let found = app::recognize::recognize(&data).unwrap();
     assert_eq!(
         found.found.as_deref(),
         Some("a hex to binary: all 16 cases right, A in binary"),
@@ -1083,7 +1080,7 @@ fn a_hex_to_binary_converter_lowest_at_the_west_is_found_mirrored() {
         quarters: 0,
     };
     let mirrored = turn::turned(&data, turn).unwrap();
-    let found = app::recognize::probe::recognize(&mirrored).unwrap();
+    let found = app::recognize::recognize(&mirrored).unwrap();
     assert_eq!(
         found.found.as_deref(),
         Some("a hex to binary: all 16 cases right, A in binary"),
@@ -1099,7 +1096,7 @@ fn a_hex_to_binary_converter_lowest_at_the_west_is_found_mirrored() {
 #[test]
 fn a_hex_to_binary_converter_wrong_on_five_digits_is_told_so() {
     let data = fixture("hex-bin-4");
-    let found = app::recognize::probe::recognize(&data).unwrap();
+    let found = app::recognize::recognize(&data).unwrap();
     assert_eq!(found.found, None);
     let blocks = Blocks::read(&found.file).unwrap();
     let Report::Ran(run) = Test::HexToBinary.run(&blocks) else {
@@ -1117,7 +1114,7 @@ fn a_hex_to_binary_converter_wrong_on_five_digits_is_told_so() {
 #[test]
 fn a_hex_input_spread_gives_its_digit_on_every_output() {
     let data = fixture("hex-input-spread-8");
-    let found = app::recognize::probe::recognize(&data).unwrap();
+    let found = app::recognize::recognize(&data).unwrap();
     assert_eq!(
         found.found.as_deref(),
         Some("a hex input spread: all 16 cases right, A on each copy"),
@@ -1149,7 +1146,7 @@ fn a_hex_input_spread_gives_its_digit_on_every_output() {
 #[test]
 fn a_hex_max_gives_the_largest_of_its_digits() {
     let data = fixture("hex-max-8");
-    let found = app::recognize::probe::recognize(&data).unwrap();
+    let found = app::recognize::recognize(&data).unwrap();
     assert_eq!(
         found.found.as_deref(),
         Some("a hex max: all 1068 cases right, largest digit of A"),

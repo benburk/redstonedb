@@ -377,7 +377,7 @@ pub async fn unrecognized(
 async fn not_recognized(category: &Category, data: &[u8]) -> Reason {
     let (data, meant) = (data.to_vec(), category.name.clone());
     let found = tokio::task::spawn_blocking(move || {
-        crate::recognize::probe::recognize_as(&data, Some(&meant))
+        crate::recognize::recognize_as(&data, Some(&meant))
     })
     .await;
     let problems = match found {

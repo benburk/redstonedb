@@ -111,7 +111,7 @@ pub fn register(
 
 #[cfg(test)]
 mod tests {
-    use crate::recognize::probe::{recognize, recognize_as, tests::uncoloured};
+    use crate::recognize::{fixtures::uncoloured, recognize, recognize_as};
 
     #[test]
     fn a_register_is_found_from_its_levers_and_buttons() {

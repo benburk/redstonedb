@@ -6,7 +6,7 @@ use std::time::Duration;
 use app::{
     category::Test,
     interface::problem::Rule,
-    recognize::probe,
+    recognize,
     schem::Blocks,
     simulate::{Report, budget},
 };
@@ -19,7 +19,7 @@ fn fixture(name: &str) -> Vec<u8> {
 fn a_build_out_of_time_is_recognized_as_none_saying_so() {
     let data = fixture("cca-8-repeater-out");
     let recognition =
-        budget::within(Duration::ZERO, || probe::recognize(&data)).unwrap();
+        budget::within(Duration::ZERO, || recognize::recognize(&data)).unwrap();
     assert!(recognition.found.is_none());
     assert!(
         recognition
@@ -30,14 +30,14 @@ fn a_build_out_of_time_is_recognized_as_none_saying_so() {
         recognition.problems
     );
     // Given the time, it is an adder.
-    let recognition = probe::recognize(&data).unwrap();
+    let recognition = recognize::recognize(&data).unwrap();
     assert!(recognition.found.is_some());
 }
 
 #[test]
 fn a_test_out_of_time_is_skipped_not_wrong() {
     let data = fixture("cca-8-repeater-out");
-    let file = probe::recognize(&data).unwrap().file;
+    let file = recognize::recognize(&data).unwrap().file;
     let blocks = Blocks::read(&file).unwrap();
     let report = budget::within(Duration::ZERO, || Test::Adder.run(&blocks));
     let Report::Skipped { reason } = report else {

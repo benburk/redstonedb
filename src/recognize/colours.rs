@@ -114,7 +114,7 @@ pub fn colour_roles(blocks: &Blocks) -> Option<Roles> {
 /// author, or the site colouring it, gave its operands, which a build
 /// whose outputs, and so [`colour_roles`], no longer read the old colours
 /// keeps. Only the order of operands probing finds interchangeable
-/// is read from it, see [`crate::recognize::probe::Order`].
+/// is read from it, see [`crate::recognize::order::Order`].
 pub fn operand_marks(blocks: &Blocks) -> Roles {
     let digits = repeater_outputs::strength_inputs(blocks)
         .into_iter()

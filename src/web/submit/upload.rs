@@ -28,8 +28,7 @@ use crate::{
         publish::{self, Kept},
         similar,
     },
-    interface,
-    recognize::probe,
+    interface, recognize,
     schem::{Blocks, Pos},
     standard::standardize,
     store::{builds, versions},
@@ -511,7 +510,7 @@ struct AsKept {
 /// are only its shape's, which is shown as it came, in its author's
 /// colours.
 async fn as_kept(
-    recognition: &probe::Recognition,
+    recognition: &recognize::Recognition,
     original: &[u8],
 ) -> Option<AsKept> {
     if !recognition.read {
@@ -565,9 +564,9 @@ fn sides(original: &[u8], kept: &[u8]) -> Option<AsKept> {
     })
 }
 
-async fn recognition(data: &[u8]) -> anyhow::Result<probe::Recognition> {
+async fn recognition(data: &[u8]) -> anyhow::Result<recognize::Recognition> {
     let data = data.to_vec();
-    tokio::task::spawn_blocking(move || probe::recognize(&data)).await?
+    tokio::task::spawn_blocking(move || recognize::recognize(&data)).await?
 }
 
 /// The file `data` carrying the roles of its inputs and outputs, when the
@@ -653,7 +652,7 @@ async fn publish_checked(
 struct Said<'a> {
     reply: Reply<'a>,
     /// What the check by function made of the file, when already known.
-    recognition: Option<&'a probe::Recognition>,
+    recognition: Option<&'a recognize::Recognition>,
     /// The file as its author made it, base64, carried for its colours.
     original: &'a str,
 }
@@ -787,7 +786,7 @@ mod tests {
         let cut = schem::step(bit.pos, bit.entry.unwrap().opposite());
         let changes = BTreeMap::from([(cut, "minecraft:glass".to_owned())]);
         let built = schem::edit(&built, &changes).unwrap();
-        let recognition = probe::recognize(&built).unwrap();
+        let recognition = recognize::recognize(&built).unwrap();
         assert!(recognition.found.is_none());
         assert!(!recognition.read);
         assert!(as_kept(&recognition, &[]).await.is_none());

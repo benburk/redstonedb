@@ -170,7 +170,7 @@ fn the_dust_joining_a_register_files_bus_stays() {
 #[test]
 fn the_blocks_under_a_hex_maxs_barrels_are_taken_out() {
     let data = fixture("hex-max-8");
-    let found = app::recognize::probe::recognize(&data).unwrap();
+    let found = app::recognize::recognize(&data).unwrap();
     let blocks = Blocks::read(&found.file).unwrap();
     let pruned = roles::prune(&found.file, &[], stack::Buses::own())
         .unwrap()
@@ -197,7 +197,7 @@ fn an_inc_decs_output_lamps_are_taken_out() {
             .count()
     };
     assert_eq!(lamps(&data), 16);
-    let found = app::recognize::probe::recognize(&data).unwrap();
+    let found = app::recognize::recognize(&data).unwrap();
     assert!(found.found.is_some());
     assert_eq!(lamps(&found.file), 0);
     let blocks = Blocks::read(&found.file).unwrap();

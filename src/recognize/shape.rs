@@ -7,11 +7,10 @@
 //! anyway, so only a build that would have failed on its lines is turned
 //! away, and probing reads the lines that pass as before.
 
-use super::split;
+use super::{matching, probe::split};
 use crate::{
     category::{Kind, MIN_POPCOUNT, Probe, Test},
     interface::inspect::Report,
-    recognize::matching,
 };
 
 /// A build's lines as inspecting found them, counted.

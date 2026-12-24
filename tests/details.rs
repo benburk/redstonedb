@@ -355,7 +355,7 @@ async fn adders_and_subtractors_are_each_their_own_category() {
     let why = |ready: Result<Ready, String>| ready.unwrap().details.unverified;
     // Coloured by probing, then standardized, as an upload is.
     let raw = common::fixture("sub-16-torchless");
-    let coloured = app::recognize::probe::recognize(&raw).unwrap().file;
+    let coloured = app::recognize::recognize(&raw).unwrap().file;
     let standardized = Purpose::InPlace {
         standardize: true,
         conventional: true,

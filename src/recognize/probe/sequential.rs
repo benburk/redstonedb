@@ -73,7 +73,7 @@ pub fn sequential(
 
 #[cfg(test)]
 mod tests {
-    use crate::recognize::probe::{recognize, recognize_as, tests::uncoloured};
+    use crate::recognize::{fixtures::uncoloured, recognize, recognize_as};
 
     /// A shift register that loads A and shifts either way, found by what
     /// its lines do.

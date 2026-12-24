@@ -4,11 +4,12 @@
 //! shape as [`repeater_outputs::interface`] reads it; given those roles and
 //! run through the adder's test, which reads each digit as four bits.
 
-use super::{Fault, Order, Role, Roles, try_roles};
+use super::{Fault, Role, Roles, try_roles};
 use crate::interface::problem::Rule;
 use crate::{
     category::Test,
     interface::{inspect, repeater_outputs},
+    recognize::order::Order,
     schem::{Blocks, Pos},
     simulate,
 };

@@ -1,12 +1,10 @@
-//! What a build's levers and outputs are, found by how it behaves rather than
-//! by colour. A stateless build driven by levers is read by matching, see
-//! [`crate::recognize::matching`]: driven once, its lines read as each
-//! kind's, and the kind's own test the judge of the reading. The kinds
-//! matching does not read yet, those held in time, as a register's cells
-//! or a counter, and those taking a digit a block, each have a probe
-//! here, which lays their lines out and runs their test. The roles found
-//! go with the file, see [`crate::schem::lines`], as the site's tests read
-//! them; no block changes colour.
+//! A probe for each kind matching does not read: those held in time, as a
+//! register's cells or a counter, and those taking a digit a block. Each
+//! lays a build's lines out as its kind's and runs the kind's test, saying
+//! what it found or the [`Fault`] that kept it from being one. The roles
+//! found go with the file, see [`crate::schem::lines`], as the site's
+//! tests read them; no block changes colour.
+
 use crate::interface::problem::{Problem, Rule};
 use std::{
     fmt,
@@ -25,15 +23,12 @@ use crate::{
 pub(crate) use crate::schem::lines::{Role, Roles};
 
 mod alu;
-mod binary;
 mod digits;
 mod hex_adder;
 mod multiplier;
 mod one_operand;
-mod recognize;
 mod register;
 mod sequential;
-mod shape;
 mod shifter;
 
 pub use alu::{AluProbed, alu};
@@ -41,10 +36,6 @@ pub use digits::{DigitsProbed, digits};
 pub use hex_adder::{HexAdderProbed, hex_adder};
 pub use multiplier::{MultiplierProbed, multiplier};
 pub use one_operand::{OneInputProbed, one_operand};
-pub use recognize::{
-    Found, Recognition, kept_roles, recognize, recognize_as, recognize_watched,
-    reprobe, simulatable,
-};
 pub use register::{RegisterProbed, register};
 pub use sequential::{SequentialProbed, sequential};
 pub use shifter::shifter;
@@ -75,7 +66,7 @@ pub enum Fault {
 impl Fault {
     /// The fault of `run`, which got cases wrong on the roles `file`
     /// carries.
-    fn wrong(run: &simulate::Run, file: &[u8]) -> Fault {
+    pub(super) fn wrong(run: &simulate::Run, file: &[u8]) -> Fault {
         Fault::Wrong {
             wrong: run.wrong,
             cases: run.cases,
@@ -144,7 +135,7 @@ impl Fault {
 
 impl Fault {
     /// The fault of a test that couldn't run, for `err`.
-    pub(crate) fn not_run(err: &anyhow::Error) -> Fault {
+    pub(super) fn not_run(err: &anyhow::Error) -> Fault {
         Fault::NotRun(err.to_string(), simulate::rule_of(err))
     }
 
@@ -182,7 +173,7 @@ const AFTER_TRY: Duration = Duration::from_millis(500);
 /// holds. A file that can't be read fails the outer result, ending the
 /// probe. The file carrying the roles is written only for a try that ran,
 /// as writing a large build's takes longer than most tries do.
-fn try_roles(
+pub(super) fn try_roles(
     data: &[u8],
     roles: &Roles,
     test: Test,
@@ -239,59 +230,7 @@ fn read(data: &[u8]) -> anyhow::Result<Blocks> {
     Ok(blocks)
 }
 
-/// Which of two operands probing finds interchangeable, as an adder's or a
-/// gate's, whose test passes either way round, is A: the one its author
-/// coloured A, lime, rather than B, light blue, as
-/// [`crate::recognize::colours::operand_marks`] reads the colours of its
-/// levers' blocks, `marked`; else, where the colours name neither or both,
-/// the one holding the least place, west first, then down, then north, as
-/// [`Pos`] orders them. An operand the test passes only one way round is
-/// that way whatever its colour. Every build is read so, uploaded or kept.
-#[derive(Clone, Copy, Default)]
-pub struct Order<'r> {
-    pub marked: Option<&'r Roles>,
-}
-
-impl<'r> Order<'r> {
-    /// The order the colours `marked` give, as
-    /// [`crate::recognize::colours::operand_marks`] reads them.
-    pub fn coloured(marked: &'r Roles) -> Self {
-        Order {
-            marked: Some(marked),
-        }
-    }
-}
-
-impl Order<'_> {
-    /// Whether `a` and `b` are A and B in that order rather than the other
-    /// way round.
-    pub fn keeps(&self, a: &[Pos], b: &[Pos]) -> bool {
-        let named = |bits: &[Pos], n: u8| {
-            self.marked.map_or(0, |marked| {
-                bits.iter()
-                    .filter(|&&pos| marked.get(pos) == Some(Role::Operand(n)))
-                    .count()
-            })
-        };
-        let kept = named(a, 0) + named(b, 1);
-        let swapped = named(a, 1) + named(b, 0);
-        if kept != swapped {
-            return kept > swapped;
-        }
-        a.iter().min() <= b.iter().min()
-    }
-
-    /// `a` and `b` as A and B, in the order [`Order::keeps`] prefers.
-    pub fn of<T: AsRef<[Pos]>>(&self, a: T, b: T) -> (T, T) {
-        if self.keeps(a.as_ref(), b.as_ref()) {
-            (a, b)
-        } else {
-            (b, a)
-        }
-    }
-}
-
-fn split(runs: &[Run]) -> (Vec<&Run>, Vec<Pos>) {
+pub(super) fn split(runs: &[Run]) -> (Vec<&Run>, Vec<Pos>) {
     let buses = runs.iter().filter(|run| run.bits.len() > 1).collect();
     let lones = runs
         .iter()
@@ -312,45 +251,4 @@ fn lengths(runs: &[Run]) -> String {
 /// blocks as they are.
 fn given(data: &[u8], roles: &Roles) -> anyhow::Result<Vec<u8>> {
     lines::with(data, Some(roles))
-}
-
-#[cfg(test)]
-mod tests {
-    use std::collections::BTreeMap;
-
-    use super::*;
-    use crate::schem;
-
-    /// The fixture `name` with its input colours, lime, light blue, and
-    /// magenta, turned white, as a build without colour conventions is.
-    pub(super) fn uncoloured(name: &str) -> Vec<u8> {
-        let data =
-            std::fs::read(format!("tests/fixtures/{name}.schem")).unwrap();
-        let blocks = Blocks::read(&data).unwrap();
-        let changes: BTreeMap<Pos, String> = blocks
-            .iter()
-            .filter(|&(_, state)| {
-                [
-                    crate::interface::colour::INPUT_COLOURS[0],
-                    crate::interface::colour::INPUT_COLOURS[1],
-                    crate::interface::colour::CONTROL,
-                ]
-                .iter()
-                .any(|c| schem::short(state) == format!("{c}_concrete"))
-            })
-            .map(|(pos, _)| (pos, "minecraft:white_concrete".to_owned()))
-            .collect();
-        crate::schem::edit(&data, &changes).unwrap()
-    }
-
-    /// A subtractor whose output would read inverted one way round reads,
-    /// with A and B swapped, as one whose borrow in is inverted, a control
-    /// line an author may well invert, where an output may not be.
-    #[test]
-    fn a_subtractor_reads_its_borrow_in_inverted_not_its_output() {
-        let data =
-            std::fs::read("tests/fixtures/sub-16-torchless.schem").unwrap();
-        let found = recognize(&data).unwrap().found.unwrap_or_default();
-        assert!(found.contains("A − B − not borrow in"), "{found}");
-    }
 }
