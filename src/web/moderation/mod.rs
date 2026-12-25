@@ -172,21 +172,13 @@ async fn release_visibility(
     let s = builds::get_in(&mut tx, &id)
         .await?
         .ok_or(AppError::NotFound)?;
-    let changed = sqlx::query("DELETE FROM visibility_hold WHERE build_id = ?")
-        .bind(&id)
-        .execute(&mut *tx)
-        .await?
-        .rows_affected();
-    if changed != 0 {
-        notice_store::record_build(
-            &mut tx,
-            &viewer,
-            &s,
-            BuildAction::Release,
-            notices::reason(&form.reason),
-        )
-        .await?;
-    }
+    notice_store::release_visibility(
+        &mut tx,
+        &viewer,
+        &s,
+        notices::reason(&form.reason),
+    )
+    .await?;
     tx.commit().await?;
     Ok(Redirect::to(&crate::web::href::build(&id)))
 }

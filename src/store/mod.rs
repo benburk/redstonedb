@@ -6,6 +6,7 @@ pub mod builds;
 pub mod notices;
 pub mod players;
 pub mod quota;
+pub mod reports;
 pub mod results;
 pub mod sessions;
 pub mod similarity;
