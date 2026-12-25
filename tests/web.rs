@@ -37,6 +37,10 @@ struct Site {
 
 impl Site {
     async fn start() -> Self {
+        Self::with_key(None).await
+    }
+
+    async fn with_key(key: Option<String>) -> Self {
         let db = common::database().await;
         let http = reqwest::Client::new();
         let state = AppState {
@@ -50,7 +54,7 @@ impl Site {
             turns: app::web::app_state::Turns::default(),
         };
         let thumbnails = Arc::clone(&state.thumbnails);
-        let app = web::router(state.clone())
+        let app = web::router(state.clone(), key)
             .merge(web::assets::static_router())
             .with_state(state);
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
@@ -2717,4 +2721,144 @@ async fn downloads_at_once_do_not_pass_the_quota() {
         given += usize::from(ask.await.unwrap() == StatusCode::OK);
     }
     assert_eq!(given, 5);
+}
+
+const API_KEY: &str = "a-test-key-long-enough-for-the-build-api";
+
+async fn api_json(request: reqwest::RequestBuilder) -> serde_json::Value {
+    request
+        .bearer_auth(API_KEY)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn api_requires_a_configured_key_and_only_accepts_a_bearer() {
+    for key in [None, Some(""), Some("short")] {
+        let site = Site::with_key(key.map(str::to_owned)).await;
+        let response = site
+            .client
+            .get(format!("{}/api/builds", site.base))
+            .bearer_auth(API_KEY)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    }
+    let site = Site::with_key(Some(API_KEY.into())).await;
+    let owner = common::sign_in(&site.db, "1", "owner").await;
+    let cookie = site.session(&owner).await;
+    let url = format!("{}/api/builds", site.base);
+    for auth in [
+        "Bearer wrong",
+        &format!("Bearer {}", "x".repeat(API_KEY.len())),
+        &format!("Basic {API_KEY}"),
+        &format!("Bearer {API_KEY}x"),
+    ] {
+        let response = site
+            .client
+            .get(&url)
+            .header(header::AUTHORIZATION, auth)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(response.headers()[header::WWW_AUTHENTICATE], "Bearer");
+    }
+    for path in [
+        "/api/builds",
+        "/api/builds/x",
+        "/api/builds/x/schem",
+        "/api/builds/x/original",
+        "/api/builds/x/refresh",
+    ] {
+        let method = if path.ends_with("/refresh") {
+            reqwest::Method::POST
+        } else {
+            reqwest::Method::GET
+        };
+        let response = site.ask(method, path, Some(&cookie)).await;
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    }
+}
+
+#[tokio::test]
+async fn api_search_files_and_refresh_use_the_current_public_build() {
+    let site = Site::with_key(Some(API_KEY.into())).await;
+    let owner = common::sign_in(&site.db, "1", "owner").await;
+    let id = site.adder(&owner).await;
+    let url = format!("{}/api/builds", site.base);
+    let build = format!("{url}/{id}");
+    let list = api_json(site.client.get(format!("{url}?q=adder"))).await;
+    assert_eq!(list[0]["id"], id);
+    let empty = api_json(site.client.get(format!("{url}?q=multiplier"))).await;
+    assert_eq!(empty, serde_json::json!([]));
+    let stored = versions::data(&site.db, &id, 1).await.unwrap().unwrap();
+    let uploaded = versions::uploaded(&site.db, &id, 1).await.unwrap().unwrap();
+    for (path, data) in [("schem", stored), ("original", uploaded)] {
+        let response = site
+            .client
+            .get(format!("{build}/{path}"))
+            .bearer_auth(API_KEY)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response.headers()[header::CONTENT_TYPE],
+            "application/octet-stream"
+        );
+        assert_eq!(response.bytes().await.unwrap(), data);
+    }
+    app::store::results::clear(&site.db, &id).await.unwrap();
+    let refresh = format!("{build}/refresh");
+    assert_eq!(
+        site.client
+            .get(&refresh)
+            .bearer_auth(API_KEY)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::METHOD_NOT_ALLOWED
+    );
+    let before = api_json(site.client.get(&build)).await;
+    assert!(before["report"].is_null());
+    let updated = api_json(site.client.post(&refresh)).await;
+    assert_eq!(updated["id"], id);
+    assert_eq!(updated["version"], 1);
+    assert_eq!(updated["report"]["outcome"], "ran");
+    let saved = api_json(site.client.get(&build)).await;
+    assert_eq!(updated, saved);
+}
+
+#[tokio::test]
+async fn api_hides_private_and_unlisted_builds_even_with_a_key() {
+    let site = Site::with_key(Some(API_KEY.into())).await;
+    let owner = common::sign_in(&site.db, "1", "owner").await;
+    let id = site.adder(&owner).await;
+    let url = format!("{}/api/builds", site.base);
+    for visibility in [Visibility::Private, Visibility::Unlisted] {
+        builds::set_visibility(&site.db, &id, visibility)
+            .await
+            .unwrap();
+        let list = api_json(site.client.get(&url)).await;
+        assert_eq!(list, serde_json::json!([]));
+        for suffix in ["", "/schem", "/original", "/refresh"] {
+            let path = format!("{url}/{id}{suffix}");
+            let request = if suffix == "/refresh" {
+                site.client.post(path)
+            } else {
+                site.client.get(path)
+            };
+            let response = request.bearer_auth(API_KEY).send().await.unwrap();
+            assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        }
+    }
 }
