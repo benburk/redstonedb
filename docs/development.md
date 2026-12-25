@@ -74,6 +74,18 @@ just rsdb inspect bb62
 
 On the server, `deploy/rsdb` runs `rsdb` against the live database as the site's user.
 
+## Internal build API
+
+For maintenance over HTTPS, generate a key with `openssl rand -hex 32`. Set `RSDB_API_KEY` in the server's `/etc/redstonedb.env` and restart `redstonedb`. Replace or remove the setting and restart to rotate or revoke access. The routes are disabled (404) unless the key has at least 32 printable ASCII characters without spaces.
+
+Send `Authorization: Bearer <key>` on each request. Keep the key out of URLs and logs. A missing or wrong key returns 401 even for a signed-in admin. The key grants access to all public builds, including uploads and the ability to rerun measurements. Private, unlisted, deleted and unknown builds return 404. These maintenance downloads do not use an account or change download counts.
+
+- `GET /api/builds?q=float` returns a JSON array of summaries matching the site's search terms. Omit `q` for all public builds. Use the full `id` returned here in the following paths.
+- `GET /api/builds/{id}` adds the current version, file metadata, description, authors and stored simulation report. Size is in x, y, z order. Times are in redstone ticks. A missing report is `null`.
+- `GET /api/builds/{id}/schem` downloads the current stored file without applying a theme or adding roles.
+- `GET /api/builds/{id}/original` downloads the current upload as `rsdb export --uploaded` would. It may be rotated to match the stored file. For older uploads without an archive it uses the stored file with the author's colours where available.
+- `POST /api/builds/{id}/refresh` takes no body. It runs the current category's test and measures timing when applicable, saves the results and returns the updated detail. This can take over a minute. A 200 response means the refresh completed. Check `status` and `report` for the test outcome.
+
 ## How it works
 
 1. **Ingest.** `ingest/` takes a Sponge `.schem` file in: it reads it (`schem/`), lays it the standard way and fits its box (`standard/`), holds its details to the rules, and stores it. Files live only in `build_version`; a later file becomes a new version only if `compare/` finds it the same build, fixed.

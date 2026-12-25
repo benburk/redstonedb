@@ -22,6 +22,7 @@ use crate::{
 
 mod about;
 mod account;
+mod api;
 pub mod app_state;
 pub mod assets;
 mod back;
@@ -117,7 +118,7 @@ async fn fallback() -> AppError {
 
 /// Dynamic routes - with request logging. `state` is for the layer that
 /// draws the not-found and forbidden pages.
-pub fn router(state: AppState) -> Router<AppState> {
+pub fn router(state: AppState, api_key: Option<String>) -> Router<AppState> {
     Router::new()
         .merge(browse::routes())
         .merge(build::routes())
@@ -129,6 +130,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .merge(reports::routes())
         .merge(schemati::routes())
         .merge(about::routes())
+        .merge(api::routes(api_key))
         .fallback(fallback)
         .layer(middleware::from_fn_with_state(state, error_pages))
         .layer(middleware::from_fn(limit::queries))
