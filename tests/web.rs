@@ -19,7 +19,7 @@ use app::{
         sessions::{Session, now_micros},
         versions::{self, Replacing},
     },
-    thumbnail::{Assets, Renderer},
+    thumbnail::Thumbnails,
     web::{self, app_state::AppState},
 };
 use reqwest::{StatusCode, header};
@@ -32,7 +32,7 @@ struct Site {
     base: String,
     client: reqwest::Client,
     db: SqlitePool,
-    thumbnails: app::web::app_state::Thumbnails,
+    thumbnails: Arc<Thumbnails>,
 }
 
 impl Site {
@@ -42,9 +42,8 @@ impl Site {
         let state = AppState {
             db: db.clone(),
             discord: None,
-            renderer: Arc::new(Renderer::new(Assets::new(http.clone()))),
+            thumbnails: Arc::new(Thumbnails::new(http.clone())),
             http,
-            thumbnails: Arc::default(),
             analyses: Arc::default(),
             open: app::web::app_state::Open::default(),
             turns: app::web::app_state::Turns::default(),
@@ -1476,9 +1475,7 @@ async fn cache_thumbnail(site: &Site, id: &str, cookie: &str) {
         .await
         .unwrap();
     site.thumbnails
-        .lock()
-        .unwrap()
-        .insert(app::schem::sha256(&data), "picture".into());
+        .keep(app::schem::sha256(&data), "picture".into());
 }
 
 #[tokio::test]

@@ -11,12 +11,15 @@ use serde::Deserialize;
 use sqlx::SqlitePool;
 use uuid::Uuid;
 
-use crate::web::{
-    app_state::AppState,
-    build::report_view,
-    error::AppError,
-    extractors::{fixi::Fixi, session::SignedIn},
-    href, notice,
+use crate::{
+    store::reports::{self, NewReport, Submission},
+    web::{
+        app_state::AppState,
+        build::report_view,
+        error::AppError,
+        extractors::{fixi::Fixi, session::SignedIn},
+        href, notice,
+    },
 };
 
 pub(crate) const REASONS: &[(&str, &str)] = &[
@@ -39,7 +42,6 @@ pub(crate) fn reason_label(key: &str) -> &'static str {
 
 pub(super) const DETAILS_LIMIT: usize = 2000;
 pub(super) const EVIDENCE_LIMIT: usize = 2048;
-const DAILY_LIMIT: i64 = 5;
 
 #[derive(Default, Deserialize)]
 #[serde(default)]
@@ -99,70 +101,44 @@ pub(crate) fn evidence_url(value: &str) -> Option<Url> {
         .then_some(url)
 }
 
-enum Submission {
-    Sent,
-    Duplicate,
-    Invalid(&'static str),
-    Limited,
-}
-
-/// Availability, deduplication, and the rate limit are checked in the
-/// same transaction as the insert so concurrent requests agree.
-async fn record(
+/// Sends the report `fields` describe on build `id`; the answer's status,
+/// and what it says.
+async fn send(
     db: &SqlitePool,
     id: &str,
     reporter: Uuid,
     fields: &Fields,
-) -> Result<Submission, AppError> {
-    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
-    let public: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM build
-            WHERE id = ? AND visibility = 'public' AND deleted_at IS NULL)",
-    )
-    .bind(id)
-    .fetch_one(&mut *tx)
-    .await?;
-    if !public {
-        return Err(AppError::NotFound);
-    }
+) -> Result<(StatusCode, &'static str), AppError> {
     let evidence = match fields.validate() {
         Ok(evidence) => evidence,
-        Err(message) => return Ok(Submission::Invalid(message)),
+        // A build that can't be reported is not found, whatever was sent.
+        Err(_) if !reports::reportable(db, id).await? => {
+            return Err(AppError::NotFound);
+        }
+        Err(message) => {
+            return Ok((StatusCode::UNPROCESSABLE_ENTITY, message));
+        }
     };
-    let duplicate: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM build_report
-            WHERE build_id = ? AND reporter = ? AND status = 'open')",
-    )
-    .bind(id)
-    .bind(reporter)
-    .fetch_one(&mut *tx)
-    .await?;
-    if duplicate {
-        return Ok(Submission::Duplicate);
-    }
-    let recent: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM build_report WHERE reporter = ?
-            AND created_at > strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-1 day')",
-    )
-    .bind(reporter)
-    .fetch_one(&mut *tx)
-    .await?;
-    if recent >= DAILY_LIMIT {
-        return Ok(Submission::Limited);
-    }
-    sqlx::query(
-        "INSERT INTO build_report (build_id, reporter, reason, details, evidence)
-         VALUES (?, ?, ?, ?, ?)",
-    )
-    .bind(id)
-    .bind(reporter)
-    .bind(&fields.reason)
-    .bind(fields.details.trim())
-    .bind(evidence.as_ref().map(Url::as_str))
-    .execute(&mut *tx)
-    .await?;
-    tx.commit().await?;
-    Ok(Submission::Sent)
+    let report = NewReport {
+        reason: &fields.reason,
+        details: fields.details.trim(),
+        evidence: evidence.as_ref().map(Url::as_str),
+    };
+    Ok(match reports::submit(db, id, reporter, &report).await? {
+        Submission::Sent => (
+            StatusCode::OK,
+            "Report submitted. A moderator will review it.",
+        ),
+        Submission::Duplicate => (
+            StatusCode::OK,
+            "You already have an open report for this build.",
+        ),
+        Submission::Limited => (
+            StatusCode::TOO_MANY_REQUESTS,
+            "You can send up to five reports in 24 hours. Try again later.",
+        ),
+        Submission::NotPublic => return Err(AppError::NotFound),
+    })
 }
 
 pub(super) async fn submit(
@@ -179,24 +155,7 @@ pub(super) async fn submit(
     {
         return Err(AppError::Forbidden);
     }
-    let (status, message) =
-        match record(&state.db, &id, user.id, &fields).await? {
-            Submission::Sent => (
-                StatusCode::OK,
-                "Report submitted. A moderator will review it.",
-            ),
-            Submission::Duplicate => (
-                StatusCode::OK,
-                "You already have an open report for this build.",
-            ),
-            Submission::Invalid(message) => {
-                (StatusCode::UNPROCESSABLE_ENTITY, message)
-            }
-            Submission::Limited => (
-                StatusCode::TOO_MANY_REQUESTS,
-                "You can send up to five reports in 24 hours. Try again later.",
-            ),
-        };
+    let (status, message) = send(&state.db, &id, user.id, &fields).await?;
     let response = if fixi {
         if status.is_success() {
             (StatusCode::NO_CONTENT, [("FX-Notice", notice(message))])

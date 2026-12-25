@@ -4,21 +4,20 @@
 //! once from the public copy the 3D viewer's browser uses and kept beside
 //! the database.
 
+mod cache;
+
 use std::path::{Component, Path};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
 use tiny_skia::Pixmap;
 
+pub use self::cache::Thumbnails;
 use crate::schem::Blocks;
 
 /// Names the way thumbnails are drawn, in their addresses and their kept
 /// files, so drawing them anew changes both.
 pub const RENDERER: &str = "t7";
-
-/// Where drawn thumbnails are kept, beside the database, so a restart
-/// draws none again.
-pub const DRAWN_DIR: &str = "thumbnails";
 
 pub const WIDTH: u16 = 640;
 pub const HEIGHT: u16 = 480;
@@ -136,25 +135,4 @@ fn webp(pixmap: &Pixmap) -> Vec<u8> {
     let encoder =
         webp::Encoder::from_rgba(&rgba, pixmap.width(), pixmap.height());
     encoder.encode(82.0).to_vec()
-}
-
-/// The RIFF length excludes the first eight bytes. Redraw truncated files
-/// left in the cache by interrupted writes.
-pub(crate) fn complete(bytes: &[u8]) -> bool {
-    if bytes.len() <= 12
-        || !bytes.starts_with(b"RIFF")
-        || &bytes[8..12] != b"WEBP"
-    {
-        return false;
-    }
-    let size = u32::from_le_bytes(bytes[4..8].try_into().unwrap());
-    bytes.len() - 8 == size as usize
-}
-
-#[test]
-fn rejects_incomplete_thumbnails() {
-    let picture = webp(&Pixmap::new(8, 8).unwrap());
-    assert!(complete(&picture));
-    assert!(!complete(&picture[..picture.len() - 1]));
-    assert!(!complete(&[]));
 }

@@ -94,7 +94,7 @@ src/
   recognize/     what a build is: the roles of its lines, read from what it does
   works_from.rs  the oldest release a file's blocks work in
   compare/       how alike two files are: versions, diffs, and similar builds
-  thumbnail.rs   a build drawn small, for cards and link previews
+  thumbnail/     a build drawn small, for cards and link previews
   build/         what a stored build is: its specs, credits, status, and name
   account.rs     who is signed in, and what they may do
   search.rs      finding builds by words

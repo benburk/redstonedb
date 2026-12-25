@@ -68,11 +68,10 @@ async fn main() {
     let state = AppState {
         db,
         discord: discord::Config::from_env(),
-        renderer: std::sync::Arc::new(app::thumbnail::Renderer::new(
-            app::thumbnail::Assets::new(http.clone()),
+        thumbnails: std::sync::Arc::new(app::thumbnail::Thumbnails::new(
+            http.clone(),
         )),
         http,
-        thumbnails: std::sync::Arc::default(),
         analyses: std::sync::Arc::default(),
         open: app::web::app_state::Open::default(),
         turns: app::web::app_state::Turns::default(),

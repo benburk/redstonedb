@@ -13,7 +13,10 @@ use serde::Deserialize;
 use crate::{
     account::User,
     build::{Build, Visibility},
-    store::builds,
+    store::{
+        builds,
+        reports::{self, Report, Search},
+    },
     web::{
         self,
         app_state::AppState,
@@ -59,6 +62,16 @@ impl Filters {
         }
     }
 
+    fn search(&self) -> Search<'_> {
+        Search {
+            status: self.status(),
+            reason: &self.reason,
+            reporter: self.reporter.trim(),
+            from: &self.from,
+            to: &self.to,
+        }
+    }
+
     fn validate(&self) -> Result<(), AppError> {
         if !STATES.iter().any(|(s, _)| *s == self.status())
             || !self.reason.is_empty()
@@ -100,21 +113,6 @@ impl Filters {
     }
 }
 
-#[derive(sqlx::FromRow)]
-struct Report {
-    id: i64,
-    build_id: String,
-    reporter: Option<String>,
-    reason: String,
-    details: String,
-    evidence: Option<String>,
-    created_at: String,
-    reviewer: Option<String>,
-    reviewed_at: Option<String>,
-    message: Option<String>,
-    total: i64,
-}
-
 async fn queue(
     State(state): State<AppState>,
     Moderator(staff): Moderator,
@@ -145,18 +143,15 @@ async fn review(
         return Err(AppError::BadRequest("Choose Resolve or Dismiss.".into()));
     }
     // If somebody hid the build or reviewed this first, never overwrite it.
-    let updated = sqlx::query(
-        "UPDATE build_report SET status=?, message=?, reviewed_by=?, reviewed_at=strftime('%Y-%m-%dT%H:%M:%SZ','now')
-        WHERE id=? AND status='open' AND EXISTS (
-        SELECT 1 FROM build b WHERE b.id=build_report.build_id
-        AND (? OR (b.visibility='public' AND b.deleted_at IS NULL)))")
-        .bind(&decision.status)
-        .bind(notices::reason(&decision.message))
-        .bind(staff.id)
-        .bind(id)
-        .bind(staff.is_admin())
-        .execute(&state.db).await?;
-    if updated.rows_affected() == 0 {
+    let reviewed = reports::review(
+        &state.db,
+        &staff,
+        id,
+        &decision.status,
+        notices::reason(&decision.message),
+    )
+    .await?;
+    if !reviewed {
         return Err(AppError::NotFound);
     }
     if !fixi {
@@ -180,27 +175,9 @@ async fn show(
     filters: &Filters,
     fixi: bool,
 ) -> Result<Response, AppError> {
-    let reports = sqlx::query_as::<_, Report>(
-        "SELECT r.id,r.build_id,u.username reporter,r.reason,r.details,r.evidence,r.created_at,
-        reviewer.username reviewer,r.reviewed_at,r.message,count(*) OVER () total
-        FROM build_report r JOIN build b ON b.id=r.build_id
-        LEFT JOIN user u ON u.id=r.reporter
-        LEFT JOIN user reviewer ON reviewer.id=r.reviewed_by
-        WHERE (?1 OR (b.visibility='public' AND b.deleted_at IS NULL))
-        AND r.status=?2 AND (?3='' OR r.reason=?3)
-        AND (?4='' OR u.username=?4 COLLATE NOCASE)
-        AND r.created_at>=?5 AND (?6='' OR substr(r.created_at,1,10)<=?6)
-        ORDER BY max(r.id) OVER (PARTITION BY r.build_id) DESC,r.id DESC
-        LIMIT ?7 OFFSET ?8")
-        .bind(staff.is_admin())
-        .bind(filters.status())
-        .bind(&filters.reason)
-        .bind(filters.reporter.trim())
-        .bind(&filters.from)
-        .bind(&filters.to)
-        .bind(PAGE)
-        .bind(i64::from(filters.page)*PAGE)
-        .fetch_all(&state.db).await?;
+    let reports =
+        reports::page(&state.db, staff, &filters.search(), filters.page, PAGE)
+            .await?;
     if reports.is_empty() && filters.page > 0 {
         return Ok(Redirect::to(&filters.link("/reports", 0)).into_response());
     }
