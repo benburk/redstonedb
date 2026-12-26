@@ -489,7 +489,7 @@ type Settings<'a> = &'a [Vec<(usize, Value)>];
 /// [`measure`] and [`measure_controlled`]: `inputs` and the control group,
 /// if any, taking `values`, the group's last, by setting, and at random
 /// any value of their widths.
-fn measured(
+pub(crate) fn measured(
     blocks: &Blocks,
     interface: &Interface,
     (inputs, controls): (&[usize], Option<Settings>),

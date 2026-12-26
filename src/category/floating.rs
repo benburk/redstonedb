@@ -22,6 +22,11 @@ pub(crate) const CONTROLS: [&str; 4] = ["fsub", "r1", "r2", "r3"];
 pub(crate) const FLAGS: [&str; 4] =
     ["inexact", "underflow", "overflow", "invalid operation"];
 
+const VALUES: &[Value] = &[
+    0, 0x8000, 1, 0x8001, 0x03ff, 0x0400, 0x1000, 0x3555, 0x3c00, 0x3c01,
+    0xbc00, 0x4000, 0x7bff, 0xfbff, 0x7c00, 0xfc00, 0x7c01, 0x7e01,
+];
+
 const SIGN: Value = 0x8000;
 const INF: Value = 0x7c00;
 const QUIET: Value = 0x7e00;
@@ -165,11 +170,7 @@ impl super::test::Runs for Adder {
         let values: &[Value] = if quick {
             &[0x3c00, 0x4000, 0x1000, 0x7c00]
         } else {
-            &[
-                0, 0x8000, 1, 0x8001, 0x03ff, 0x0400, 0x1000, 0x3555, 0x3c00,
-                0x3c01, 0xbc00, 0x4000, 0x7bff, 0xfbff, 0x7c00, 0xfc00, 0x7c01,
-                0x7e01,
-            ]
+            VALUES
         };
         let mut cases = Vec::new();
         for control in 0..10 {
@@ -208,7 +209,18 @@ impl super::test::Runs for Adder {
         let settings: Vec<_> = (0..10u128)
             .map(|c| (0..4).map(|i| (2 + i, (c >> i) & 1)).collect())
             .collect();
-        timing::measure_controlled(blocks, &io, &[0, 1], &settings, &[], cancel)
+        // Time the same binary16 boundaries as the arithmetic test. The
+        // integer bit patterns mostly exercise NaNs and subnormals and
+        // would multiply the work across the ten control settings.
+        let values = vec![VALUES.to_vec(), VALUES.to_vec(), (0..10).collect()];
+        timing::measured(
+            blocks,
+            &io,
+            (&[0, 1], Some(&settings)),
+            &[],
+            (values, true),
+            cancel,
+        )
     }
 
     fn throughput(
