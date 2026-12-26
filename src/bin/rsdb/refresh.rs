@@ -51,7 +51,12 @@ pub(super) async fn refresh(
     all: bool,
     (prune, probe): (bool, bool),
     dry_run: bool,
+    expect_wrong: Option<u64>,
 ) -> Result<()> {
+    ensure!(
+        expect_wrong.is_none() || named.len() == 1,
+        "--expect-wrong requires one build"
+    );
     ensure!(
         all || !named.is_empty(),
         "name the builds to refresh, as `rsdb search --ids` lists them, or \
@@ -79,7 +84,7 @@ pub(super) async fn refresh(
         prune,
         probe,
     };
-    let failed = refresh_all(db, ids, !all, how).await?;
+    let failed = refresh_all(db, ids, !all, how, expect_wrong).await?;
     if failed > 0 {
         bail!("{failed} builds fail their tests");
     }
@@ -94,6 +99,7 @@ async fn refresh_all(
     ids: Vec<String>,
     one: bool,
     how: Refreshing,
+    expect_wrong: Option<u64>,
 ) -> Result<usize> {
     let mut failed = 0;
     // Each build simulates on its own thread, `AT_ONCE` at a time, and
@@ -118,8 +124,16 @@ async fn refresh_all(
             Some(report) => {
                 print_report(&name, &report);
                 println!("        in {took:.1?}");
-                failed += usize::from(report.failed());
+                if let Some(expected) = expect_wrong {
+                    ensure!(
+                        matches!(&report, Report::Ran(run) if run.wrong == expected),
+                        "{name}: expected a completed test with {expected} wrong cases"
+                    );
+                } else {
+                    failed += usize::from(report.failed());
+                }
             }
+            None if expect_wrong.is_some() => bail!("{name}: expected a test"),
             None if one => {
                 println!("{name}: no test for its category and width");
             }

@@ -20,7 +20,7 @@ Depending on the circuit, every build is tested automatically for:
 
 Even an adder's design, like ripple carry or carry lookahead, is read from the circuit. Every test runs the build in [MCHPRS](https://github.com/MCHPR/MCHPRS)'s redstone compiler, Redpiler.
 
-Recognized so far: adders, hex adders, subtractors, ALUs, multipliers, carry-save adders, incrementers, decrementers, comparators, hex maxes, carry outs, absolute values, negators, popcounts, thresholds, parity circuits, binary-to-hex and hex-to-binary converters, hex input spreads, gates, inverters, decoders, barrel shifters, monostables, registers, RAM, buffers, counters, shift registers, and T flip-flops. Anything else is still archived, as built, under Other.
+Recognized so far: adders, hex adders, subtractors, ALUs, multipliers, binary16 floating-point adders and multipliers, carry-save adders, incrementers, decrementers, comparators, hex maxes, carry outs, absolute values, negators, popcounts, thresholds, parity circuits, binary-to-hex and hex-to-binary converters, hex input spreads, gates, inverters, decoders, barrel shifters, monostables, registers, RAM, buffers, counters, shift registers, and T flip-flops. Anything else is still archived, as built, under Other.
 
 ## How builds are recognized
 
