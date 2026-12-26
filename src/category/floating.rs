@@ -39,22 +39,29 @@ impl Operation {
         }
     }
 
-    fn operands(self) -> Vec<Value> {
-        let mut values = VALUES.to_vec();
-        if self == Self::Multiply {
-            // Either sign of the predecessor of one times the smallest
-            // normal lands halfway between the largest subnormal and it.
-            values.extend([0x3bff, 0xbbff]);
+    fn operands(self) -> &'static [Value] {
+        match self {
+            Self::Add => ADD_VALUES,
+            Self::Multiply => MULTIPLY_VALUES,
         }
-        values
     }
 }
+
 pub(crate) const FLAGS: [&str; 4] =
     ["inexact", "underflow", "overflow", "invalid operation"];
 
-const VALUES: &[Value] = &[
+const ADD_VALUES: &[Value] = &[
     0, 0x8000, 1, 0x8001, 0x03ff, 0x0400, 0x1000, 0x3555, 0x3c00, 0x3c01,
     0xbc00, 0x4000, 0x7bff, 0xfbff, 0x7c00, 0xfc00, 0x7c01, 0x7e01,
+];
+
+// ±1.5 produces ties between normals, 0.5 between subnormals, so
+// timing can observe R3 switching from ties-to-even to ties-away.
+// ±0x3bff times the smallest normal tests tininess at the boundary.
+const MULTIPLY_VALUES: &[Value] = &[
+    0, 0x8000, 1, 0x8001, 0x03ff, 0x0400, 0x1000, 0x3800, 0x3bff, 0xbbff,
+    0x3c00, 0x3c01, 0xbc03, 0x3e00, 0xbe00, 0x7bff, 0xfbff, 0x7c00, 0x7c01,
+    0x7e01,
 ];
 
 const SIGN: Value = 0x8000;
@@ -239,14 +246,14 @@ impl super::test::Runs for Operation {
         // Signed zeros, subnormal limits, half an ulp at 1, exact and
         // inexact sums, cancellation, overflow, infinities and both NaNs.
         let values = if quick {
-            vec![0x3c00, 0x4000, 0x1000, 0x7c00]
+            &[0x3c00, 0x4000, 0x1000, 0x7c00]
         } else {
             self.operands()
         };
         let mut cases = Vec::new();
         for control in 0..self.settings() as Value {
-            for &a in &values {
-                for &b in &values {
+            for &a in values {
+                for &b in values {
                     cases.push([a, b, control]);
                 }
             }
@@ -312,8 +319,8 @@ impl super::test::Runs for Operation {
         // integer bit patterns mostly exercise NaNs and subnormals and
         // would multiply the work across all control settings.
         let values = vec![
-            self.operands(),
-            self.operands(),
+            self.operands().to_vec(),
+            self.operands().to_vec(),
             (0..self.settings() as Value).collect(),
         ];
         timing::measured(
@@ -384,6 +391,8 @@ mod tests {
         assert_eq!(mul(0x0400, 0x3800, 0), 0x0200);
         assert_eq!(mul(1, 0x3800, 0), flags);
         assert_eq!(mul(1, 0x3800, 4), 1 | flags);
+        assert_eq!(mul(0x03ff, 0x3e00, 0), 0x05fe | INEXACT);
+        assert_eq!(mul(0x03ff, 0x3e00, 4), 0x05ff | INEXACT);
     }
 
     #[test]
