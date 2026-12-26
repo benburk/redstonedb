@@ -9,7 +9,7 @@ use super::{
     matching,
     order::Order,
     probe::{
-        Fault, alu, digits, floating_adder, hex_adder, multiplier, one_operand,
+        Fault, alu, digits, floating_point, hex_adder, multiplier, one_operand,
         register, sequential, shifter, try_roles,
     },
     shape::Shape,
@@ -375,8 +375,8 @@ impl Subject {
             Probe::Alu => alu(data, report, order).map(|probed| {
                 ([probed.a, probed.b].concat(), probed.file, probed.run)
             }),
-            Probe::FloatingPointAdder => {
-                floating_adder(data, blocks, report, order)
+            Probe::FloatingPoint => {
+                floating_point(data, blocks, report, test, order)
             }
             Probe::Multiplier => {
                 multiplier(data, report, order).map(|probed| {

@@ -248,7 +248,7 @@ const ALU_FLAGS: &[Flag] = &[
     flag("nsub", "NSUB"),
 ];
 
-pub(super) const TABLE: [Facts; 41] = [
+pub(super) const TABLE: [Facts; 42] = [
     Facts {
         kind: Kind::Adder,
         runs: Some(&adder::ADDER),
@@ -376,7 +376,7 @@ pub(super) const TABLE: [Facts; 41] = [
     },
     Facts {
         kind: Kind::FloatingPointAdder,
-        runs: Some(&super::floating::Adder),
+        runs: Some(&super::floating::Operation::Add),
         name: "floating_point_adder",
         label: "Floating-Point Adder",
         noun: "floating-point adder",
@@ -384,9 +384,28 @@ pub(super) const TABLE: [Facts; 41] = [
         logic: Some(Logic::Stateless),
         aliases: &["binary16 adder", "fp16 adder", "ieee 754 adder"],
         listed_as: "floating-point adders",
-        probe: probed(269, Probe::FloatingPointAdder),
+        probe: probed(269, Probe::FloatingPoint),
         guess: Guess::Tried(161),
         behaviour: evaluated(Test::FloatingPointAdder, Stacking::Never),
+        ..ROW
+    },
+    Facts {
+        kind: Kind::FloatingPointMultiplier,
+        runs: Some(&super::floating::Operation::Multiply),
+        name: "floating_point_multiplier",
+        label: "Floating-Point Multiplier",
+        noun: "floating-point multiplier",
+        section: Section::Arithmetic,
+        logic: Some(Logic::Stateless),
+        aliases: &[
+            "binary16 multiplier",
+            "fp16 multiplier",
+            "ieee 754 multiplier",
+        ],
+        listed_as: "floating-point multipliers",
+        probe: probed(268, Probe::FloatingPoint),
+        guess: Guess::Tried(162),
+        behaviour: evaluated(Test::FloatingPointMultiplier, Stacking::Never),
         ..ROW
     },
     Facts {

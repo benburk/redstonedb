@@ -61,6 +61,7 @@ pub enum Kind {
     Alu,
     Multiplier,
     FloatingPointAdder,
+    FloatingPointMultiplier,
     CarrySaveAdder,
     Incrementer,
     IncDec,
@@ -186,7 +187,7 @@ pub enum Probe {
     Shifter,
     Alu,
     Multiplier,
-    FloatingPointAdder,
+    FloatingPoint,
     /// One operand, A, with a control line as `Line` says.
     OneOperand(Line),
     /// A counter's, shift register's, or T flip-flop's held value and

@@ -77,6 +77,8 @@ pub enum Test {
     Multiplier,
     /// IEEE 754 binary16 addition and subtraction with exception flags.
     FloatingPointAdder,
+    /// IEEE 754 binary16 multiplication with exception flags.
+    FloatingPointMultiplier,
     /// The sum, A xor B xor C, and the carry, the majority of A, B, and
     /// C, of each bit.
     CarrySaveAdder,
@@ -381,6 +383,7 @@ impl Test {
             Test::IncDec => Kind::IncDec,
             Test::Multiplier => Kind::Multiplier,
             Test::FloatingPointAdder => Kind::FloatingPointAdder,
+            Test::FloatingPointMultiplier => Kind::FloatingPointMultiplier,
             Test::CarrySaveAdder => Kind::CarrySaveAdder,
             Test::Alu => Kind::Alu,
             Test::Register => Kind::Register,
@@ -437,7 +440,16 @@ impl Test {
             return None;
         }
         let test = super::behaviour(category).test?;
-        (test != Test::FloatingPointAdder || width == Some(16)).then_some(test)
+        (test.floating().is_none() || width == Some(16)).then_some(test)
+    }
+
+    pub(crate) fn floating(self) -> Option<super::floating::Operation> {
+        use super::floating::Operation;
+        match self {
+            Test::FloatingPointAdder => Some(Operation::Add),
+            Test::FloatingPointMultiplier => Some(Operation::Multiply),
+            _ => None,
+        }
     }
 
     /// The name stored with its result, which is its category's.

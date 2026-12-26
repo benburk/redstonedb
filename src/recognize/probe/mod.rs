@@ -34,7 +34,7 @@ mod shifter;
 
 pub use alu::{AluProbed, alu};
 pub use digits::{DigitsProbed, digits};
-pub(super) use floating::floating_adder;
+pub(super) use floating::floating_point;
 pub use hex_adder::{HexAdderProbed, hex_adder};
 pub use multiplier::{MultiplierProbed, multiplier};
 pub use one_operand::{OneInputProbed, one_operand};

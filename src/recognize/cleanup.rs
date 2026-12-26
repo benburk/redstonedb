@@ -62,7 +62,10 @@ pub(super) fn shaped(data: &[u8]) -> Vec<u8> {
 pub(super) fn unlabelled(kind: Kind, data: &[u8]) -> anyhow::Result<Vec<u8>> {
     let reads_signs = matches!(
         kind,
-        Kind::Alu | Kind::BarrelShifter | Kind::FloatingPointAdder
+        Kind::Alu
+            | Kind::BarrelShifter
+            | Kind::FloatingPointAdder
+            | Kind::FloatingPointMultiplier
     );
     let blocks = Blocks::read(data)?;
     // A status line's sign hangs on the block holding its output up, which

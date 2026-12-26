@@ -136,6 +136,10 @@ enum Command {
         /// would read otherwise
         #[arg(long)]
         probe: bool,
+        /// For one build with known failures, require exactly this many
+        /// wrong cases. The stored test result is unchanged by this check.
+        #[arg(long, conflicts_with_all = ["all", "dry_run", "prune"])]
+        expect_wrong: Option<u64>,
         /// Change nothing: work each build out from its file alone and list
         /// where that differs from what is stored, and with `--prune` what
         /// would be taken out; with `--all`, the builds of each category
@@ -296,8 +300,11 @@ async fn run(db: &SqlitePool, command: Command) -> Result<()> {
             all,
             prune,
             probe,
+            expect_wrong,
             dry_run,
-        } => refresh(db, &ids, all, (prune, probe), dry_run).await,
+        } => {
+            refresh(db, &ids, all, (prune, probe), dry_run, expect_wrong).await
+        }
         Command::Inspect(args) => inspect_command(db, &args).await,
         Command::Record(args) => record_command(db, &args).await,
         Command::Schemati { .. } => {

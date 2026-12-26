@@ -80,7 +80,12 @@ impl Shape {
                     && (1..=3).contains(&self.outputs.len())
                     && self.buses.iter().any(|&a| pairs(a))
             }
-            Probe::FloatingPointAdder => self.levers == 36 && output == 20,
+            Probe::FloatingPoint => {
+                output == 20
+                    && test.floating().is_some_and(|op| {
+                        self.levers == 32 + op.controls().len()
+                    })
+            }
             Probe::OneOperand(_) => self.one_operand(test),
             Probe::Sequential => self.sequential(test),
             // A line of levers as wide as its data bus out: its one output
