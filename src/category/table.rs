@@ -248,7 +248,7 @@ const ALU_FLAGS: &[Flag] = &[
     flag("nsub", "NSUB"),
 ];
 
-pub(super) const TABLE: [Facts; 40] = [
+pub(super) const TABLE: [Facts; 41] = [
     Facts {
         kind: Kind::Adder,
         runs: Some(&adder::ADDER),
@@ -372,6 +372,21 @@ pub(super) const TABLE: [Facts; 40] = [
             lines: Lines::Control("calculate"),
             ..read(Test::Multiplier)
         },
+        ..ROW
+    },
+    Facts {
+        kind: Kind::FloatingPointAdder,
+        runs: Some(&super::floating::Adder),
+        name: "floating_point_adder",
+        label: "Floating-Point Adder",
+        noun: "floating-point adder",
+        section: Section::Arithmetic,
+        logic: Some(Logic::Stateless),
+        aliases: &["binary16 adder", "fp16 adder", "ieee 754 adder"],
+        listed_as: "floating-point adders",
+        probe: probed(269, Probe::FloatingPointAdder),
+        guess: Guess::Tried(161),
+        behaviour: evaluated(Test::FloatingPointAdder, Stacking::Never),
         ..ROW
     },
     Facts {

@@ -15,6 +15,7 @@ mod converters;
 pub(crate) use converters::MIN_POPCOUNT;
 mod decoder;
 mod design;
+pub(crate) mod floating;
 mod gate;
 mod incrementer;
 mod inverter;
@@ -59,6 +60,7 @@ pub enum Kind {
     InvertedAdder,
     Alu,
     Multiplier,
+    FloatingPointAdder,
     CarrySaveAdder,
     Incrementer,
     IncDec,
@@ -184,6 +186,7 @@ pub enum Probe {
     Shifter,
     Alu,
     Multiplier,
+    FloatingPointAdder,
     /// One operand, A, with a control line as `Line` says.
     OneOperand(Line),
     /// A counter's, shift register's, or T flip-flop's held value and

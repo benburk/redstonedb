@@ -60,7 +60,10 @@ pub(super) fn shaped(data: &[u8]) -> Vec<u8> {
 /// order it gives. Its lamps, which only show a signal, become plain solid
 /// blocks; see [`unlit`].
 pub(super) fn unlabelled(kind: Kind, data: &[u8]) -> anyhow::Result<Vec<u8>> {
-    let reads_signs = matches!(kind, Kind::Alu | Kind::BarrelShifter);
+    let reads_signs = matches!(
+        kind,
+        Kind::Alu | Kind::BarrelShifter | Kind::FloatingPointAdder
+    );
     let blocks = Blocks::read(data)?;
     // A status line's sign hangs on the block holding its output up, which
     // carries its role, as a control line's does on its lever's block.

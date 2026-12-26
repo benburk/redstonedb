@@ -75,6 +75,8 @@ pub enum Test {
     IncDec,
     /// The products of A and B, plus C when there is one.
     Multiplier,
+    /// IEEE 754 binary16 addition and subtraction with exception flags.
+    FloatingPointAdder,
     /// The sum, A xor B xor C, and the carry, the majority of A, B, and
     /// C, of each bit.
     CarrySaveAdder,
@@ -378,6 +380,7 @@ impl Test {
             Test::Decrementer => Kind::Decrementer,
             Test::IncDec => Kind::IncDec,
             Test::Multiplier => Kind::Multiplier,
+            Test::FloatingPointAdder => Kind::FloatingPointAdder,
             Test::CarrySaveAdder => Kind::CarrySaveAdder,
             Test::Alu => Kind::Alu,
             Test::Register => Kind::Register,
@@ -433,7 +436,8 @@ impl Test {
         if !width.is_some_and(tested) {
             return None;
         }
-        super::behaviour(category).test
+        let test = super::behaviour(category).test?;
+        (test != Test::FloatingPointAdder || width == Some(16)).then_some(test)
     }
 
     /// The name stored with its result, which is its category's.

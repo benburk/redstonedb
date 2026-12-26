@@ -2,7 +2,7 @@
 
 What the site needs from a build, and what it does with one. The How builds are recognized page states the same rules; `rsdb inspect` checks a file or a stored build by them.
 
-A build is on the list only when probing recognizes it as a standard category: adders, ALUs, multipliers, carry-save adders, incrementers, decrementers, comparators, carry outs, absolute values, negators, popcounts, thresholds, binary-to-hex and hex-to-binary converters, gates, inverters, decoders, barrel shifters, monostables, registers, buffers, counters, shift registers, and T flip-flops so far. A build of one of these that isn't recognized goes up as built under its category, unverified, saying why, and lists only when asked for; a new version that is recognized verifies it. Any other build goes up as built under Other, named by its author, such as `3x3 piston door` or `8-bit serial write memory`, with the facts its author gives.
+A build is on the list only when probing recognizes it as a standard category: adders, ALUs, multipliers, binary16 floating-point adders, carry-save adders, incrementers, decrementers, comparators, carry outs, absolute values, negators, popcounts, thresholds, binary-to-hex and hex-to-binary converters, gates, inverters, decoders, barrel shifters, monostables, registers, buffers, counters, shift registers, and T flip-flops so far. A build of one of these that isn't recognized goes up as built under its category, unverified, saying why, and lists only when asked for; a new version that is recognized verifies it. Any other build goes up as built under Other, named by its author, such as `3x3 piston door` or `8-bit serial write memory`, with the facts its author gives.
 
 ## Inputs
 
@@ -17,6 +17,12 @@ A build is on the list only when probing recognizes it as a standard category: a
 - On an ALU control block, list the operations that use the line on a sign. Separate names with spaces, commas or line breaks. All four lines count. Keep each name together, for example `ADD SUB` on one line and `XOR NAND` on the next.
 - A control line may read inverted, powered meaning 0, as an adder's carry in or a counter's clock may. The simulator finds which do by testing, however their levers were saved. A data input never reads inverted: its lever off is its 0.
 - A multiplier has inputs A and B and, if sequential, one control line, its calculate, pressed once A and B are set; it has no reset. An ALU's lone outputs are named by their signs, such as `zero`.
+
+## Floating-point adders
+
+A floating-point adder takes two 16-bit IEEE 754 binary16 operands. Label the subtract lever `FSUB` and the three rounding levers `R1`, `R2` and `R3` with signs. Reading the bits from R3 to R1, the settings are `000` for nearest with ties to even, `001` toward negative infinity, `010` toward positive infinity, `011` toward zero and `100` for nearest with ties away from zero.
+
+The 16-bit result has four exception outputs. Label them `Invalid operation`, `Overflow`, `Underflow` and `Inexact` or put them in that order just before the result's least significant bit. The site tests 18 values against one another in each rounding mode, for both addition and subtraction. It checks signed zeros and all four flags and accepts any quiet NaN when the result should be NaN. The 3,240 cases are a sample and do not establish IEEE 754 conformance.
 
 ## Outputs
 
