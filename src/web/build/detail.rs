@@ -2,10 +2,7 @@
 //! builds like it, why it is not recognized, favouriting it, and deleting
 //! it.
 
-use std::sync::Arc;
-
 use axum::{
-    body::Bytes,
     extract::{Path, Query, State},
     http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{IntoResponse, Redirect, Response},
@@ -48,8 +45,7 @@ use crate::{
 };
 
 /// An isometric picture of the build. Cards link to it with the file's hash
-/// in the query, so a changed file gets a new URL. Each file is drawn
-/// once, off the async workers, as drawing takes tens of milliseconds.
+/// in the query, so a changed file gets a new URL.
 pub async fn thumbnail(
     headers: HeaderMap,
     Path(id): Path<String>,
@@ -90,47 +86,7 @@ pub async fn thumbnail(
             return Ok((StatusCode::NOT_MODIFIED, cache).into_response());
         }
     }
-    let cached = state.thumbnails.lock().unwrap().get(&sha256);
-    // From memory, else as drawn before and kept beside the database, else
-    // drawn now, fetching the game's files it needs that aren't kept.
-    let kept = std::path::Path::new(thumbnail::DRAWN_DIR)
-        .join(format!("{}-{sha256}.webp", thumbnail::RENDERER));
-    let picture = if let Some(webp) = cached {
-        webp
-    } else if let Ok(webp) = tokio::fs::read(&kept).await
-        && thumbnail::complete(&webp)
-    {
-        let webp = Bytes::from(webp);
-        state
-            .thumbnails
-            .lock()
-            .unwrap()
-            .insert(sha256, webp.clone());
-        webp
-    } else {
-        let blocks = Blocks::read(&data)?;
-        let renderer = Arc::clone(&state.renderer);
-        let webp = tokio::task::spawn_blocking(move || {
-            thumbnail::render_with(&blocks, &renderer)
-        })
-        .await
-        .map_err(anyhow::Error::from)??;
-        let _ = tokio::fs::create_dir_all(thumbnail::DRAWN_DIR).await;
-        // Concurrent requests must never read a partially written picture.
-        let temp = kept.with_extension(uuid::Uuid::new_v4().to_string());
-        if tokio::fs::write(&temp, &webp).await.is_err()
-            || tokio::fs::rename(&temp, &kept).await.is_err()
-        {
-            let _ = tokio::fs::remove_file(&temp).await;
-        }
-        let webp = Bytes::from(webp);
-        state
-            .thumbnails
-            .lock()
-            .unwrap()
-            .insert(sha256, webp.clone());
-        webp
-    };
+    let picture = state.thumbnails.picture(&data, &sha256).await?;
     cache.insert(header::CONTENT_TYPE, HeaderValue::from_static("image/webp"));
     Ok(visibility_headers(&s, (cache, picture).into_response()))
 }

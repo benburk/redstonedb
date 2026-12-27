@@ -133,6 +133,26 @@ pub async fn delete_build(
     Ok(())
 }
 
+/// Returns control of a build's visibility to its uploader, if staff held
+/// it. The caller keeps this in one transaction, as for `record_build`.
+pub async fn release_visibility(
+    db: &mut SqliteConnection,
+    by: &User,
+    s: &Build,
+    reason: Option<&str>,
+) -> Result<(), sqlx::Error> {
+    let released =
+        sqlx::query("DELETE FROM visibility_hold WHERE build_id = ?")
+            .bind(&s.id)
+            .execute(&mut *db)
+            .await?
+            .rows_affected();
+    if released != 0 {
+        record_build(db, by, s, BuildAction::Release, reason).await?;
+    }
+    Ok(())
+}
+
 pub async fn record_upload_access(
     db: &mut SqliteConnection,
     by: Uuid,
