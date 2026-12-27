@@ -486,6 +486,14 @@ for (const form of document.querySelectorAll("form[data-simulate]")) {
 // them.
 for (const field of document.querySelectorAll("[data-date]")) {
   const boxes = [...field.querySelectorAll("input")];
+  // Allow any precision from year to full date, without gaps.
+  const precision = () => {
+    const [year, month, day] = boxes;
+    year.required = Boolean(month.value || day.value);
+    month.required = Boolean(day.value);
+  };
+  precision();
+  field.addEventListener("input", precision);
   const padded = (box) => {
     if (box.maxLength === 2 && /^[1-9]$/.test(box.value)) {
       box.value = `0${box.value}`;
@@ -497,6 +505,7 @@ for (const field of document.querySelectorAll("[data-date]")) {
       box.value = (parts[i] ?? "").slice(0, box.maxLength);
       padded(box);
     });
+    precision();
     const next = boxes.find((box) => box.value.length < box.maxLength);
     (next ?? boxes.at(-1)).focus();
   };
@@ -519,6 +528,7 @@ for (const field of document.querySelectorAll("[data-date]")) {
         const before = boxes[i - 1];
         before.focus();
         before.value = before.value.slice(0, -1);
+        precision();
       }
     });
     box.addEventListener("paste", (event) => {

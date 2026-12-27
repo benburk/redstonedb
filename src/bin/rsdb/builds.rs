@@ -85,7 +85,7 @@ struct DetailArgs {
     /// replace the stored contributors
     #[arg(long = "contributor")]
     contributors: Vec<String>,
-    /// Build date as YYYY-MM-DD
+    /// Build date as YYYY, YYYY-MM or YYYY-MM-DD
     #[arg(long)]
     built_on: Option<String>,
     /// In-game name of whoever imported the build
