@@ -155,7 +155,11 @@ fn date(year: &str, month: &str, day: &str) -> String {
             part.to_owned()
         }
     };
-    format!("{}-{}-{}", parts[0], pad(parts[1]), pad(parts[2]))
+    match parts {
+        [year, "", ""] => year.to_owned(),
+        [year, month, ""] => format!("{year}-{}", pad(month)),
+        [year, month, day] => format!("{year}-{}-{}", pad(month), pad(day)),
+    }
 }
 
 impl Form {
@@ -624,6 +628,9 @@ mod tests {
             ]))
             .built_on
         };
+        assert_eq!(boxes("2021", "", ""), "2021");
+        assert_eq!(boxes("2021", "5", ""), "2021-05");
+        assert_eq!(boxes("2021", "", "7"), "2021--07");
         assert_eq!(boxes("2021", "5", "7"), "2021-05-07");
         assert_eq!(boxes("2024", "02", "29"), "2024-02-29");
         assert_eq!(boxes("", "", ""), "");
