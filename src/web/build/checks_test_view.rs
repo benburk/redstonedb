@@ -6,7 +6,7 @@ use maud::{Markup, html};
 
 use crate::{
     interface::message::Level,
-    simulate::{BitCount, Report, Run, Stacking, Step, Tried},
+    simulate::{BitCount, Report, Run, Stacking, Step, Timing, Tried},
     stack::StackDirection,
     web::{
         build::{
@@ -212,31 +212,7 @@ pub(crate) fn timing_stage(known: &Known) -> Stage {
             body: message(Level::Note, why, &[], None),
         };
     };
-    let latency = timing.latency().map_or_else(
-        || "settles".to_owned(),
-        |t| format!("settles by tick {t}"),
-    );
-    let glitching: Vec<&str> = timing
-        .outputs
-        .iter()
-        .filter(|o| o.glitches > 0)
-        .map(|o| o.name.as_str())
-        .collect();
-    let (state, summary) = if timing.synced {
-        (State::Pass, format!("{latency}, every bit together"))
-    } else if glitching.is_empty() && known.s.category == "counter" {
-        (State::Warn, format!("{latency}, output timing varies"))
-    } else if glitching.is_empty() {
-        (
-            State::Warn,
-            format!("{latency}; its bits settle on different ticks"),
-        )
-    } else {
-        (
-            State::Warn,
-            format!("{latency}; {} glitches", glitching.join(" and ")),
-        )
-    };
+    let (state, summary) = timing_state(timing, known.s.category == "counter");
     let body = html! {
         table class="border-collapse" {
             thead { tr {
@@ -259,7 +235,7 @@ pub(crate) fn timing_stage(known: &Known) -> Stage {
         }
         @if !timing.synced {
             p class="mt-3 text-meta text-muted" {
-                "Synced means every bit of an output settles on the same tick, so it can be read on that tick. "
+                "Synced means every data output bit settles on the same tick after every change, so it can be read on that tick. "
                 @if known.s.category == "counter" {
                     "Counting and loading can take different numbers of ticks if each has a fixed delay. "
                 }
@@ -274,6 +250,48 @@ pub(crate) fn timing_stage(known: &Known) -> Stage {
         state,
         summary,
         body,
+    }
+}
+
+/// How the timing check went and its summary, such as `settles by tick 3,
+/// every bit together`, for a `counter` or another build.
+fn timing_state(timing: &Timing, counter: bool) -> (State, String) {
+    let latency = timing.latency().map_or_else(
+        || "settles".to_owned(),
+        |t| format!("settles by tick {t}"),
+    );
+    let glitching: Vec<&str> = timing
+        .outputs
+        .iter()
+        .filter(|o| o.glitches > 0)
+        .map(|o| o.name.as_str())
+        .collect();
+    // Its bits settle together, but sooner after some changes than others.
+    let mut data = timing.outputs.iter().filter(|o| !o.status);
+    let sooner = (glitching.is_empty()
+        && data.clone().all(|o| o.staggered == 0))
+    .then(|| data.find(|o| o.first_change < o.latency))
+    .flatten()
+    .map(|o| o.first_change);
+    if timing.synced {
+        (State::Pass, format!("{latency}, every bit together"))
+    } else if glitching.is_empty() && counter {
+        (State::Warn, format!("{latency}, output timing varies"))
+    } else if let Some(soonest) = sooner {
+        (
+            State::Warn,
+            format!("{latency}, but by tick {soonest} after some changes"),
+        )
+    } else if glitching.is_empty() {
+        (
+            State::Warn,
+            format!("{latency}; its bits settle on different ticks"),
+        )
+    } else {
+        (
+            State::Warn,
+            format!("{latency}; {} glitches", glitching.join(" and ")),
+        )
     }
 }
 
@@ -350,5 +368,30 @@ pub(crate) fn stacking_stage(known: &Known) -> Stage {
             }
             p class="mt-1 text-meta text-muted" { a href="#stacking" { "How it stacks" } }
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::AtomicBool;
+
+    use super::*;
+    use crate::{category::Test, schem::Blocks};
+
+    /// A hex adder whose sum comes sooner after some changes than others
+    /// is warned of as such, not as its bits settling apart.
+    #[test]
+    fn a_result_sooner_after_some_changes_is_warned_of() {
+        let file = include_bytes!(
+            "../../../tests/fixtures/hex-adder-4-no-carry-in.schem"
+        );
+        let blocks = Blocks::read(file).unwrap();
+        let timing = Test::Adder.time(&blocks, &AtomicBool::new(false));
+        let (state, summary) = timing_state(&timing.unwrap(), false);
+        assert!(matches!(state, State::Warn));
+        assert_eq!(
+            summary,
+            "settles by tick 4, but by tick 3 after some changes"
+        );
     }
 }

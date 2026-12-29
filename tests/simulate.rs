@@ -415,6 +415,19 @@ fn an_output_is_timed_where_it_reaches_its_repeaters() {
     assert_eq!(timing.latency(), Some(3));
 }
 
+/// Its sum never glitches, but settles on tick 3 after some changes and
+/// tick 4 after others, so it has no one tick to be read on.
+#[test]
+fn an_adder_sooner_after_some_changes_is_not_synced() {
+    let timing = Test::Adder
+        .time(&blocks("hex-adder-4-no-carry-in"), &AtomicBool::new(false))
+        .unwrap();
+    let sum = &timing.outputs[0];
+    assert_eq!((sum.first_change, sum.latency), (3, 4));
+    assert_eq!((sum.glitches, sum.staggered), (0, 0));
+    assert!(!timing.synced);
+}
+
 /// A repeater or comparator on an output that a side feeds works out its
 /// bit, so its tick counts in the latency, where one carrying the bit out
 /// of the build is left out: this 8-bit incrementer's comparators each

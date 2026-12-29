@@ -11,8 +11,10 @@
 //! settles by, from its slowest inputs changing, as from every input
 //! changing at once. The build is synced when every output changes
 //! cleanly, each bit at most once, and every data output's bits, across
-//! them all, settle on the same tick; a status line, such as carry out,
-//! may settle on a tick of its own. Latency is data in to data out: a
+//! them all, settle on the same tick, the same after every change, so one
+//! whose result comes by tick 3 after some changes and tick 4 after others
+//! is not; a status line, such as carry out, may settle on ticks of its
+//! own. Latency is data in to data out: a
 //! control line, such as a carry in, a decrement line, or a barrel
 //! shifter's amount, slower than the data is switched before t = 0, as
 //! early as it needs. Each output bit
@@ -64,8 +66,8 @@ pub struct Timing {
     /// Each input, A first.
     pub inputs: Vec<InputTiming>,
     pub outputs: Vec<OutputTiming>,
-    /// Whether every output changed only once, all its bits on the same
-    /// tick, in every change tried.
+    /// Whether every output changed cleanly, and every data output bit on
+    /// one tick, the same in every change tried.
     pub synced: bool,
     /// The tick by which the whole result settled, from all off to each
     /// combination of inputs: in half of them, in 99%, and in the slowest.
@@ -862,8 +864,7 @@ fn pressed_timing(
     slowest_case.push(1);
     Timing {
         inputs,
-        synced: outputs.iter().all(|o| o.glitches == 0 && o.staggered == 0)
-            && !runs.iter().any(|r| apart(r)),
+        synced: one_tick(runs.iter().flatten().flatten().flatten().copied()),
         outputs,
         median: at(50),
         p99: at(99),
@@ -877,15 +878,11 @@ fn pressed_timing(
     }
 }
 
-/// Whether the outputs one run of a press changed, each bit's change
-/// ticks by output, settled on different ticks.
-fn apart(run: &[Vec<Vec<i32>>]) -> bool {
-    let settled: Vec<i32> = run
-        .iter()
-        .filter_map(|bits| bits.iter().filter_map(|t| t.last()).max())
-        .copied()
-        .collect();
-    settled.windows(2).any(|w| w[0] != w[1])
+/// Whether `ticks`, those bits changed on, are all the same one.
+fn one_tick(ticks: impl IntoIterator<Item = i32>) -> bool {
+    let mut ticks = ticks.into_iter();
+    let first = ticks.next();
+    ticks.all(|tick| Some(tick) == first)
 }
 
 /// Output `o`'s timing among `runs`, named `name`, carried out of the
@@ -1434,8 +1431,6 @@ fn transition(
     }
     stats.changes += 1;
     let mut settled = None;
-    // The tick each data output moved settled by, which must agree.
-    let mut data_settled = Vec::new();
     for (o, (output, bits)) in stats.outputs.iter_mut().zip(&seen).enumerate() {
         let Some((glitched, last)) = output.record(bits) else {
             continue;
@@ -1452,13 +1447,7 @@ fn transition(
             };
             output.glitch = Some((number, glitch));
         }
-        if !stats.status[o] {
-            data_settled.push(last);
-        }
         settled = settled.max(Some(last));
-    }
-    if data_settled.windows(2).any(|w| w[0] != w[1]) {
-        stats.apart += 1;
     }
     Ok(settled)
 }
@@ -1467,10 +1456,8 @@ fn transition(
 struct Stats {
     outputs: Vec<OutputStats>,
     /// Whether each output is a status line, such as carry out, which may
-    /// settle on a tick of its own.
+    /// settle on ticks of its own.
     status: Vec<bool>,
-    /// How many changes its data outputs settled on different ticks in.
-    apart: u64,
     /// How many changes settled the whole result by each tick.
     settled: BTreeMap<i32, u64>,
     /// The slowest change's tick and input values.
@@ -1583,6 +1570,21 @@ impl OutputStats {
         }
     }
 
+    /// Whether it changed cleanly, all its bits on one tick, the same
+    /// after every change.
+    pub(crate) fn synced(&self) -> bool {
+        self.glitches == 0 && one_tick(self.ticks())
+    }
+
+    /// The first and last tick each bit that moved changed on, over every
+    /// change.
+    fn ticks(&self) -> impl Iterator<Item = i32> {
+        self.bits
+            .iter()
+            .flat_map(|bit| [bit.first, bit.last])
+            .flatten()
+    }
+
     fn latency(&self) -> Option<i32> {
         self.bits.iter().filter_map(|bit| bit.last).max()
     }
@@ -1596,7 +1598,6 @@ impl Stats {
     fn new(widths: &[usize], status: &[bool]) -> Self {
         Stats {
             status: status.to_vec(),
-            apart: 0,
             outputs: widths.iter().map(|&w| OutputStats::new(w)).collect(),
             settled: BTreeMap::new(),
             slowest: (0, Vec::new()),
@@ -1605,18 +1606,21 @@ impl Stats {
     }
 
     /// Whether every output changed cleanly, each bit at most once, and
-    /// every data output's bits, across them all, settled on one tick; a
-    /// status line, such as carry out, may settle on a tick of its own.
+    /// every data output's bits, across them all, settled on one tick, the
+    /// same after every change; a status line, such as carry out, may
+    /// settle on ticks of its own.
     fn synced(&self) -> bool {
-        self.apart == 0
-            && self.outputs.iter().zip(&self.status).all(|(o, &status)| {
-                o.glitches == 0 && (status || o.staggered == 0)
-            })
+        let data = self
+            .outputs
+            .iter()
+            .zip(&self.status)
+            .filter(|&(_, &status)| !status)
+            .flat_map(|(output, _)| output.ticks());
+        self.outputs.iter().all(|output| output.glitches == 0) && one_tick(data)
     }
 
     /// Adds `other`'s findings, its ticks moved later by `offset`.
     fn merge(&mut self, other: &Stats, offset: i32) {
-        self.apart += other.apart;
         for (mine, theirs) in self.outputs.iter_mut().zip(&other.outputs) {
             for (bit, their) in mine.bits.iter_mut().zip(&theirs.bits) {
                 if let (Some(first), Some(last)) = (their.first, their.last) {
@@ -1722,23 +1726,46 @@ mod tests {
     }
 
     /// A build is synced when every output changes cleanly and its data
-    /// outputs settle on one tick, all together; a status line, such as
-    /// carry out, may settle on a tick of its own, but must not glitch.
+    /// outputs settle on one tick, all together and after every change; a
+    /// status line, such as carry out, may settle on ticks of its own, but
+    /// must not glitch.
     #[test]
-    fn a_status_line_may_settle_on_a_tick_of_its_own() {
-        let clean = || Stats::new(&[4, 1], &[false, true]);
-        assert!(clean().synced());
-        let mut stats = clean();
-        stats.outputs[1].staggered = 1;
-        assert!(stats.synced(), "a status line's own tick");
-        let mut stats = clean();
-        stats.outputs[1].glitches = 1;
-        assert!(!stats.synced(), "a status line glitching");
-        let mut stats = clean();
-        stats.outputs[0].staggered = 1;
-        assert!(!stats.synced(), "a data output's bits apart");
-        let mut stats = clean();
-        stats.apart = 1;
-        assert!(!stats.synced(), "two data outputs apart");
+    fn only_a_status_line_may_settle_on_ticks_of_its_own() {
+        // Two data outputs of 2 bits, then a status line, through changes
+        // each giving the ticks every output's bits changed on.
+        let synced = |changes: &[[&[&[i32]]; 3]]| {
+            let mut stats = Stats::new(&[2, 2, 1], &[false, false, true]);
+            for change in changes {
+                for (output, bits) in stats.outputs.iter_mut().zip(change) {
+                    let bits: Vec<Vec<i32>> =
+                        bits.iter().map(|ticks| ticks.to_vec()).collect();
+                    output.add(&bits);
+                }
+            }
+            stats.synced()
+        };
+        let four: &[&[i32]] = &[&[4], &[4]];
+        assert!(synced(&[]), "nothing moving");
+        assert!(
+            synced(&[[four, four, &[&[2]]], [four, &[&[], &[4]], &[&[3]]]]),
+            "a status line's own ticks"
+        );
+        assert!(
+            !synced(&[[four, four, &[&[2, 3]]]]),
+            "a status line glitching"
+        );
+        assert!(
+            !synced(&[[&[&[3], &[4]], four, &[&[]]]]),
+            "a data output's bits apart"
+        );
+        assert!(
+            !synced(&[[&[&[3], &[3]], four, &[&[]]]]),
+            "two data outputs apart"
+        );
+        let three: &[&[i32]] = &[&[3], &[3]];
+        assert!(
+            !synced(&[[four, four, &[&[]]], [three, three, &[&[]]]]),
+            "one change sooner than another"
+        );
     }
 }
