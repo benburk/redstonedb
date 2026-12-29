@@ -105,9 +105,7 @@ pub fn time(
     let write_ticks =
         write_latency(&mut circuit, &register, &carried, closing)?;
     let data_ticks = data_latency(&mut circuit, &register, &carried, closing)?;
-    let synced = stats
-        .iter()
-        .all(|bus| bus.glitches == 0 && bus.staggered == 0);
+    let synced = stats.iter().all(OutputStats::synced);
     let (median, p99, slowest, slowest_value) = spread(&settled);
     let (opens, start) = opened(kind);
     Ok(Timing {
@@ -389,9 +387,7 @@ fn aligned(
             settled.push((last, value));
         }
     }
-    let synced = stats
-        .iter()
-        .all(|bus| bus.glitches == 0 && bus.staggered == 0);
+    let synced = stats.iter().all(OutputStats::synced);
     let (median, p99, slowest, slowest_value) = spread(&settled);
     // The data in first, t = 0; then each control by its name, a write
     // by the tick it opens on, a read by the latest it may turn on.
