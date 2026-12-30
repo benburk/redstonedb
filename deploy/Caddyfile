@@ -12,7 +12,7 @@ redstonedb.com {
 	# thumbnail is let through: its query only names its version, and link
 	# previews, as Discord's, fetch it by a bot's user agent.
 	@crawling_lists {
-		header_regexp User-Agent (?i)(bot|crawler|spider|slurp|scraper)
+		header_regexp User-Agent (?i)(bot|crawler|spider|slurp|scraper|lightpanda)
 		expression {query} != ""
 		not path /schematics/*/thumbnail.webp
 	}
