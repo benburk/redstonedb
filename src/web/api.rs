@@ -88,9 +88,9 @@ async fn list(
     State(state): State<AppState>,
     Query(query): Query<Search>,
 ) -> Result<Json<Vec<Value>>, AppError> {
-    let all = builds::public(&state.db).await?;
-    let found = search::matching(&search::parse(&query.q), all);
-    Ok(Json(found.iter().map(summary).collect()))
+    let all = state.listed.public(&state.db).await?;
+    let found = search::matching(&search::parse(&query.q), &all);
+    Ok(Json(found.into_iter().map(summary).collect()))
 }
 
 async fn public(db: &SqlitePool, id: &str) -> Result<Build, AppError> {

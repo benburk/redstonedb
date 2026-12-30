@@ -3,7 +3,9 @@
 
 use crate::{
     build::{Visibility, tag},
+    category::Kind,
     screen::{self, Field, Picks},
+    web::browse::list::OTHER,
 };
 
 /// A field the home page can order builds by.
@@ -108,6 +110,26 @@ impl HomeQuery {
         let mut query = HomeQuery::default();
         query.picks.set(Field::Category, category);
         query
+    }
+
+    /// What the address `href` of a listing asks for, as
+    /// [`HomeQuery::href`] writes it.
+    pub(crate) fn at(href: &str) -> Self {
+        let (path, raw) = href.split_once('?').unwrap_or((href, ""));
+        let mut query = Self::parse(raw);
+        if let Some(category) = path.strip_prefix("/builds/") {
+            query.picks.set(Field::Category, category);
+        }
+        query
+    }
+
+    /// The category it asks for, when it is one the site lists and nothing
+    /// else is asked for, so its page is `/builds/adder` or such.
+    pub(crate) fn alone(&self) -> Option<&str> {
+        self.category().filter(|&category| {
+            (category == OTHER || Kind::named(category).is_some())
+                && *self == Self::in_category(category)
+        })
     }
 
     /// The category picked, when it is one alone.
@@ -221,9 +243,12 @@ impl HomeQuery {
             || self.hidden.is_some()
     }
 
-    /// Its address, such as `/?category=adder&q=8b`, as
-    /// [`HomeQuery::parse`] reads it.
+    /// Its address, such as `/?category=adder&q=8b`, as [`HomeQuery::at`]
+    /// reads it: a category alone has a page of its own, `/builds/adder`.
     pub fn href(&self) -> String {
+        if let Some(category) = self.alone() {
+            return format!("/builds/{category}");
+        }
         let mut params = form_urlencoded::Serializer::new(String::new());
         let sort = self.sort.name();
         if !sort.is_empty() {
@@ -271,12 +296,15 @@ mod tests {
         for href in [
             "/builds",
             "/builds?sort=volume",
-            "/?category=adder",
+            "/builds/adder",
+            "/builds/other",
+            "/?sort=volume&category=adder",
+            "/?category=no_such_gate",
             "/?sort=-downloads%2Cvolume&category=adder%2Csubtractor&tag=alpha%2Ctorchless&tag=synced&status=all&width=8%2C16&latency=..3&by=embizone&q=8b+adder",
         ] {
-            let raw = href.split_once('?').map_or("", |(_, raw)| raw);
-            assert_eq!(HomeQuery::parse(raw).href(), href);
+            assert_eq!(HomeQuery::at(href).href(), href);
         }
+        assert_eq!(HomeQuery::parse("category=adder").href(), "/builds/adder");
         // The switches the listing had before its status and buses were
         // picked lead where they did.
         let hidden = HomeQuery::parse("category=adder&unaligned=hide");

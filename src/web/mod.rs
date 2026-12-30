@@ -132,6 +132,6 @@ pub fn router(state: AppState, api_key: Option<String>) -> Router<AppState> {
         .merge(about::routes())
         .merge(api::routes(api_key))
         .fallback(fallback)
-        .layer(middleware::from_fn_with_state(state, error_pages))
-        .layer(middleware::from_fn(limit::queries))
+        .layer(middleware::from_fn_with_state(state.clone(), error_pages))
+        .layer(middleware::from_fn_with_state(state, limit::queries))
 }

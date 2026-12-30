@@ -2,12 +2,14 @@
 //! the writes that change them. What a build is lives in [`crate::build`];
 //! its files live in its versions.
 
+mod listed;
 mod load;
 mod write;
 
 pub(crate) use load::{get_in, get_many_in, get_with_deleted_in};
 pub(crate) use write::hide;
 
+pub use listed::Listed;
 pub use load::{
     all, all_people, descriptions, get, get_many, get_many_with_deleted,
     get_viewable, hidden_uploads, ids_with_prefix, public, public_category,

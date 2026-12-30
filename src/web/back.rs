@@ -19,7 +19,7 @@ pub fn listing(from: &str) -> Option<&str> {
         || path == "/builds"
         || path == "/log"
         || path == "/leaderboards"
-        || ["/leaderboards/", "/players/", "/users/"]
+        || ["/builds/", "/leaderboards/", "/players/", "/users/"]
             .iter()
             .any(|prefix| path.starts_with(prefix));
     listed.then_some(from)
@@ -77,6 +77,7 @@ mod tests {
             "/?q=8b+adder",
             "/?category=adder&sort=-latency",
             "/builds",
+            "/builds/adder",
             "/leaderboards/adder?width=8",
             "/players/embizone",
         ] {

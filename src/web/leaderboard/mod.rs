@@ -16,10 +16,9 @@ use crate::{
     build::Build,
     category::Category,
     leaderboard::{self, Wanted},
-    store::builds,
     web::{
         app_state::AppState,
-        browse::list_view::Facet,
+        browse::{self, list_view::Facet},
         error::AppError,
         leaderboard::{people_view::PeoplePage, view::LeaderboardPage},
     },
@@ -29,7 +28,7 @@ use crate::{
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/leaderboards", get(people))
-        .route("/leaderboards/{category}", get(show))
+        .route("/leaderboards/{category}", get(show).post(browse::picked))
 }
 
 /// The category the menu of leaderboards chose, as in `?category=adder`.
@@ -62,7 +61,7 @@ pub async fn show(
         };
         return Ok(Redirect::permanent(&path).into_response());
     }
-    let all = builds::public(&state.db).await?;
+    let all = state.listed.public(&state.db).await?;
     let categories = Category::all();
     let Some(chosen) = categories.iter().find(|c| c.name == category) else {
         return Err(AppError::NotFound);
@@ -98,9 +97,9 @@ pub async fn people(
         let path = format!("/leaderboards/{category}");
         return Ok(Redirect::to(&path).into_response());
     }
-    let all = builds::public(&state.db).await?;
+    let all = state.listed.public(&state.db).await?;
     let categories = Category::all();
-    let stacks = leaderboard::stacked(&all);
+    let stacks = leaderboard::stacked(all.iter());
     let builds: Vec<&Build> = all.iter().chain(&stacks).collect();
     let records = leaderboard::records(&builds);
     Ok(people_view::people(

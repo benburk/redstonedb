@@ -1,8 +1,14 @@
 //! The files under `static/`, built into the binary, and their routes.
 
+use std::sync::LazyLock;
+
 use axum::{Router, http::header, routing::get};
 
-use crate::web::app_state::AppState;
+use crate::{
+    SITE_URL,
+    category::Kind,
+    web::{app_state::AppState, href},
+};
 
 /// A file under `static/`, built into the binary and served at `path`.
 /// Pages link it at [`Asset::url`], which names its version, so browsers
@@ -144,8 +150,18 @@ const ROBOTS: &str = include_str!("../../static/robots.txt");
 const LLMS: &str = include_str!("../../static/llms.txt");
 
 /// The pages worth finding, and first that note, as scripts look here for
-/// every build.
-const SITEMAP: &str = include_str!("../../static/sitemap.xml");
+/// every build: those of the file, then each category's builds.
+static SITEMAP: LazyLock<String> = LazyLock::new(|| {
+    let categories: Vec<String> = Kind::all()
+        .map(|kind| {
+            let page = href::category(kind.name());
+            format!("  <url><loc>{SITE_URL}{page}</loc></url>\n")
+        })
+        .collect();
+    let categories = categories.concat();
+    include_str!("../../static/sitemap.xml")
+        .replace("</urlset>", &format!("{categories}</urlset>"))
+});
 
 /// The static assets, served without request logging.
 pub fn static_router() -> Router<AppState> {
@@ -164,7 +180,7 @@ pub fn static_router() -> Router<AppState> {
         .route("/robots.txt", text(PLAIN, ROBOTS))
         .route("/llms.txt", text(PLAIN, LLMS))
         .route("/.well-known/llms.txt", text(PLAIN, LLMS))
-        .route("/sitemap.xml", text("application/xml", SITEMAP));
+        .route("/sitemap.xml", text("application/xml", &SITEMAP));
     ASSETS
         .into_iter()
         .chain(GUIDE)

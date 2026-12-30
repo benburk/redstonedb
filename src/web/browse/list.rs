@@ -5,11 +5,12 @@
 use std::{
     cmp::Ordering,
     collections::{HashMap, HashSet},
+    sync::Arc,
 };
 
 use axum::{
-    extract::{RawQuery, State},
-    response::{IntoResponse, Response},
+    extract::{Path, RawQuery, State},
+    response::{IntoResponse, Redirect, Response},
 };
 use sqlx::SqlitePool;
 
@@ -69,6 +70,11 @@ pub async fn home(
     if !query.narrows() {
         return index(&state, fixi, user_opt.as_ref()).await;
     }
+    // A category alone has a page of its own, which its old address, as
+    // links elsewhere give it, leads to.
+    if !fixi && query.alone().is_some() {
+        return Ok(Redirect::permanent(&query.href()).into_response());
+    }
     listing(&state, query, fixi, user_opt.as_ref()).await
 }
 
@@ -83,6 +89,29 @@ pub async fn list(
     listing(&state, query, fixi, user_opt.as_ref()).await
 }
 
+/// A category's builds, as the home page lists them with it picked: a page
+/// without a query, so one a crawler may follow. Anything more its address
+/// asks for is a search of the home page's.
+pub async fn category(
+    State(state): State<AppState>,
+    Path(category): Path<String>,
+    RawQuery(raw): RawQuery,
+    Fixi(fixi): Fixi,
+    user_opt: Option<User>,
+) -> Result<Response, AppError> {
+    let mut query = HomeQuery::parse(raw.as_deref().unwrap_or_default());
+    query.picks.set(Field::Category, &category);
+    if query.alone().is_none() {
+        // More was asked for, or there is no such category.
+        return if HomeQuery::in_category(&category).alone().is_some() {
+            Ok(Redirect::to(&query.href()).into_response())
+        } else {
+            Err(AppError::NotFound)
+        };
+    }
+    listing(&state, query, fixi, user_opt.as_ref()).await
+}
+
 /// How many builds the home page shows as recently added.
 const RECENT: usize = 8;
 
@@ -94,7 +123,7 @@ async fn index(
     fixi: bool,
     viewer: Option<&User>,
 ) -> Result<Response, AppError> {
-    let all = builds::public(&state.db).await?;
+    let all = state.listed.public(&state.db).await?;
     let categories = Category::all();
     let viewing = viewing(&state.db, viewer).await?;
     // A category's tile counts its verified builds, unaligned too, as its
@@ -193,22 +222,21 @@ pub(super) async fn listing(
 ) -> Result<Response, AppError> {
     let terms = search::parse(&query.q);
     let all = if let Some(visibility) = query.hidden {
+        let mut all = Vec::new();
         if let Some(viewer) = viewer {
-            let mut all = builds::all(&state.db).await?;
+            all = builds::all(&state.db).await?;
             all.retain(|s| {
                 s.entry.visibility == visibility && viewer.manages_hidden(s)
             });
-            all
-        } else {
-            Vec::new()
         }
+        Arc::new(all)
     } else {
-        builds::public(&state.db).await?
+        state.listed.public(&state.db).await?
     };
     let total = all.len();
     // A build places among every build like it, whatever is searched for.
     let places = screen::places(&all);
-    let found: Vec<Build> = search::matching(&terms, all)
+    let found: Vec<&Build> = search::matching(&terms, &all)
         .into_iter()
         .filter(|s| has_tags(s, &query.tags))
         .collect();
@@ -216,10 +244,11 @@ pub(super) async fn listing(
     // the other fields take. Only working builds list until the rest are
     // asked for, and unaligned builds list as any working build does,
     // though they rank on no board.
-    let rows = screen::rows(&found.iter().collect::<Vec<_>>(), &query.picks);
+    let rows = screen::rows(&found, &query.picks);
     let mut shown: Vec<Build> = found
         .into_iter()
         .filter(|s| query.picks.take(s, None))
+        .cloned()
         .collect();
     order(&mut shown, &query.order(), &places);
     let viewing = viewing(&state.db, viewer).await?;
@@ -314,7 +343,7 @@ pub(super) fn order(
 }
 
 /// The menu's name for every category off the standard list.
-const OTHER: &str = "other";
+pub(super) const OTHER: &str = "other";
 
 /// Whether `s` belongs under the menu's `category`: its own category, or
 /// `other` for any category off the standard list. Commas give several.

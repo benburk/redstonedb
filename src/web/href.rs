@@ -1,6 +1,6 @@
 //! The addresses of the site's pages, for links and redirects.
 
-use crate::account::User;
+use crate::{account::User, web::browse::query::HomeQuery};
 
 /// The page of build `id`.
 pub(crate) fn build(id: &str) -> String {
@@ -31,12 +31,9 @@ pub(crate) fn head(name: &str) -> String {
     format!("/players/{name}/head.png")
 }
 
-/// The home page listing the builds of `category`.
+/// The page listing the builds of `category`.
 pub(crate) fn category(category: &str) -> String {
-    let query = form_urlencoded::Serializer::new(String::new())
-        .append_pair("category", category)
-        .finish();
-    format!("/?{query}")
+    HomeQuery::in_category(category).href()
 }
 
 /// The home page searching for `term`, such as a tag or an author.

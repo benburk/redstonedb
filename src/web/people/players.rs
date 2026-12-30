@@ -9,7 +9,6 @@ use axum::{
 use crate::{
     account::User,
     build::{Build, valid_player_name},
-    store::builds,
     web::{
         app_state::AppState,
         error::AppError,
@@ -35,7 +34,7 @@ pub async fn show(
     if !valid_player_name(&name) {
         return Err(AppError::NotFound);
     }
-    let all = builds::public(&state.db).await?;
+    let all = state.listed.public(&state.db).await?.to_vec();
     let users = User::all(&state.db).await?;
     let same = |other: &String| other.eq_ignore_ascii_case(&name);
     let account = users.iter().find(|u| {
