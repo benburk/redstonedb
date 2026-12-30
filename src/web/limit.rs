@@ -7,19 +7,29 @@
 use std::{
     collections::HashMap,
     net::IpAddr,
+    num::NonZero,
     sync::{LazyLock, Mutex, PoisonError},
+    thread::available_parallelism,
     time::{Duration, Instant},
 };
 
 use crate::{
     account::User,
-    web::{error::AppError, extractors::client_ip::ClientIp},
+    web::{
+        app_state::AppState, error::AppError, extractors::client_ip::ClientIp,
+    },
 };
 use axum::{
-    extract::{FromRequestParts, MatchedPath, Request},
-    http::{StatusCode, header},
+    extract::{
+        FromRequestParts, MatchedPath, OptionalFromRequestParts, Request, State,
+    },
+    http::{Method, StatusCode, header},
     middleware::Next,
     response::{IntoResponse, Response},
+};
+use tokio::{
+    sync::{Semaphore, SemaphorePermit},
+    time::timeout,
 };
 
 /// More keys than this, and those whose buckets have refilled are
@@ -202,19 +212,56 @@ pub(crate) fn preview(
     .map_err(AppError::TooManyRequests)
 }
 
-/// Answers 429 to an address past its allowance of pages with a query.
-/// Requests that came another way than through the proxy, with no
-/// address, aren't limited.
-pub(crate) async fn queries(request: Request, next: Next) -> Response {
+/// The lists that filters narrow, whose choices have no end of
+/// combinations, each reading every build.
+const LISTS: [&str; 4] = [
+    "/",
+    "/builds",
+    "/builds/{category}",
+    "/leaderboards/{category}",
+];
+
+/// The filtered lists drawn at once for people signed out, all together: a
+/// crawler spread over many addresses meets no limit by address, as one did
+/// on 29 December, from 58,000 of them. One core is left for the rest of
+/// the site.
+static TURNS: LazyLock<Semaphore> = LazyLock::new(|| {
+    let cores = available_parallelism().map_or(1, NonZero::get);
+    Semaphore::new(cores.saturating_sub(1).max(1))
+});
+
+/// How long a filtered list waits for its turn before it is refused.
+const PATIENCE: Duration = Duration::from_secs(2);
+
+/// One of `turns`, held until it is dropped, or `None` when none comes free
+/// within `patience`.
+async fn turn(
+    turns: &Semaphore,
+    patience: Duration,
+) -> Option<SemaphorePermit<'_>> {
+    timeout(patience, turns.acquire()).await.ok()?.ok()
+}
+
+/// Answers 429 to an address past its allowance of pages with a query, and
+/// 503 to someone signed out when too many filtered lists are being drawn
+/// already. Requests that came another way than through the proxy, with no
+/// address, have no allowance to spend.
+pub(crate) async fn queries(
+    State(state): State<AppState>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let path = request.extensions().get::<MatchedPath>().cloned();
+    let path = path.as_ref().map(MatchedPath::as_str);
+    let list = path.is_some_and(|path| LISTS.contains(&path));
     // A single listing can revalidate dozens of versioned images, and a
     // build's files have allowances of their own. Match only those routes,
-    // leaving all other queries limited.
+    // leaving all other queries limited. A choice sent to a list only leads
+    // on to it, where it is counted.
     if request.uri().query().is_none_or(str::is_empty)
+        || (list && request.method() == Method::POST)
         || matches!(
-            request
-                .extensions()
-                .get::<MatchedPath>()
-                .map(MatchedPath::as_str),
+            path,
             Some(
                 "/schematics/{id}/thumbnail.webp"
                     | "/schematics/{id}/thumbnail.png"
@@ -227,14 +274,42 @@ pub(crate) async fn queries(request: Request, next: Next) -> Response {
     }
     let (mut parts, body) = request.into_parts();
     let Ok(ClientIp(ip)) = ClientIp::from_request_parts(&mut parts, &()).await;
-    let request = Request::from_parts(parts, body);
-    let Some(ip) = ip else {
-        return next.run(request).await;
-    };
-    match QUERIES.take(&ip, 1.0) {
-        Ok(()) => next.run(request).await,
-        Err(wait) => too_many(wait),
+    if let Some(ip) = ip
+        && let Err(wait) = QUERIES.take(&ip, 1.0)
+    {
+        return too_many(wait);
     }
+    let mut held = None;
+    if list {
+        let viewer = <User as OptionalFromRequestParts<_>>::from_request_parts(
+            &mut parts, &state,
+        )
+        .await;
+        match viewer {
+            Ok(Some(_)) => {}
+            Ok(None) => {
+                held = turn(&TURNS, PATIENCE).await;
+                if held.is_none() {
+                    return busy();
+                }
+            }
+            Err(err) => return err.into_response(),
+        }
+    }
+    let response = next.run(Request::from_parts(parts, body)).await;
+    drop(held);
+    response
+}
+
+/// A 503, for a filtered list no turn came free for.
+fn busy() -> Response {
+    (
+        StatusCode::SERVICE_UNAVAILABLE,
+        [(header::RETRY_AFTER, "5")],
+        "Too many searches are running right now. Try again in a few \
+         seconds, or sign in: searches signed in don't wait.",
+    )
+        .into_response()
 }
 
 /// A 429, saying how many seconds to wait.
@@ -287,6 +362,23 @@ mod tests {
         assert_eq!(buckets.take("a", 50.0, RATE, start), Err(RATE.every * 40));
         assert!(buckets.take("a", 10.0, RATE, start).is_ok());
         assert!(buckets.take("a", 1.0, RATE, start).is_err());
+    }
+
+    /// A filtered list waits a while for a turn, takes one that comes free,
+    /// and gives up when none does.
+    #[tokio::test]
+    async fn a_list_waits_for_a_turn_but_not_for_long() {
+        let turns = Semaphore::new(1);
+        let soon = Duration::from_millis(20);
+        let held = turn(&turns, soon).await;
+        assert!(held.is_some());
+        assert!(turn(&turns, soon).await.is_none());
+        let (next, ()) =
+            tokio::join!(turn(&turns, Duration::from_secs(5)), async {
+                tokio::time::sleep(soon).await;
+                drop(held);
+            });
+        assert!(next.is_some());
     }
 
     /// Addresses of one network share an allowance; IPv6 by its /64.

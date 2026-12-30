@@ -121,7 +121,7 @@ pub(super) async fn search_command(
             .filter(|s| prefixes.iter().any(|p| s.id.starts_with(p.as_str())))
             .collect()
     };
-    for s in search::matching(&terms, builds) {
+    for s in search::matching(&terms, &builds) {
         if ids {
             println!("{}", &s.id[..8]);
         } else {

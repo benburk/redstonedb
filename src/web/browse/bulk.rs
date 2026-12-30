@@ -52,9 +52,7 @@ pub(super) async fn edit(
             "delete_reason" => delete_reason = Some(value),
             "visibility_reason" => visibility_reason = Some(value),
             "next" => {
-                if let Some((_, query)) = value.split_once('?') {
-                    next = HomeQuery::parse(query);
-                }
+                next = HomeQuery::at(&value);
             }
             _ => {}
         }

@@ -67,6 +67,7 @@ async fn main() {
     let http = reqwest::Client::new();
     let state = AppState {
         db,
+        listed: app::store::builds::Listed::default(),
         discord: discord::Config::from_env(),
         thumbnails: std::sync::Arc::new(app::thumbnail::Thumbnails::new(
             http.clone(),

@@ -43,15 +43,12 @@ pub(crate) const TABLE_CELL: &str =
 /// One link of a segmented control, such as Cards and List; the chosen one
 /// carries `aria-current`.
 pub(crate) const SWITCH: &str = "rounded-control px-3 py-1 text-muted hover:bg-selection hover:text-ink hover:no-underline aria-[current=page]:bg-raised aria-[current=page]:font-semibold aria-[current=page]:text-ink aria-[current=page]:shadow-sm";
-/// One choice of a bar where several may be picked at once, such as a
-/// listing's widths; each picked one carries `aria-pressed`, marked as
-/// `SWITCH` marks its link.
-pub(crate) const TOGGLE: &str = "rounded-control px-3 py-1 text-muted hover:bg-selection hover:text-ink hover:no-underline aria-pressed:bg-raised aria-pressed:font-semibold aria-pressed:text-ink aria-pressed:shadow-sm";
 /// One choice of a segmented control in a form: a label around a hidden
 /// radio, the chosen one marked as `SWITCH` marks its link.
 pub(crate) const CHOICE: &str = "cursor-pointer rounded-control px-3 py-1 text-muted hover:bg-selection hover:text-ink has-checked:bg-raised has-checked:font-semibold has-checked:text-ink has-checked:shadow-sm has-focus-visible:outline-2 has-focus-visible:outline-brand";
-/// One button of a segmented control that a script switches, such as the
-/// viewer's camera or a diff's side; the chosen one is pressed.
+/// One button of a segmented control, such as the viewer's camera, a diff's
+/// side, or a listing's widths, of which several may be chosen; each chosen
+/// one is pressed.
 pub(crate) const SWITCH_BUTTON: &str = "cursor-pointer rounded-control px-3 py-1 text-muted hover:bg-selection hover:text-ink disabled:cursor-wait aria-pressed:bg-raised aria-pressed:font-semibold aria-pressed:text-ink aria-pressed:shadow-sm";
 /// The bar holding a segmented control's links.
 pub(crate) const SWITCHES: &str =
@@ -120,6 +117,40 @@ pub(crate) fn page_header(title: &str, about: &str, message: &str) -> Markup {
 /// follow it, as `robots.txt` asks them not to fetch it.
 pub(crate) fn nofollow(href: &str) -> Option<&'static str> {
     href.contains('?').then_some("nofollow")
+}
+
+/// The form that [`pick`]'s buttons send, of which a page has one.
+pub(crate) fn picks() -> Markup {
+    html! { form id="picks" method="post" {} }
+}
+
+/// A choice that narrows or orders a list, leading to `to`, the list with
+/// it made or unmade. Each leads to a list of as many again, without end,
+/// so it is a button rather than a link, for crawlers to leave alone. With
+/// a `target`, fixi swaps the answer in there; without one, or without
+/// scripts, the form sends the browser on to `to`, as
+/// [`crate::web::browse::picked`] answers.
+pub(crate) fn pick(
+    to: &str,
+    chosen: bool,
+    id: Option<&str>,
+    target: Option<&str>,
+    faint: bool,
+    label: &Markup,
+) -> Markup {
+    html! {
+        button type="submit" id=[id] form="picks" formaction=(to)
+            fx-action=[target.map(|_| to)] fx-target=[target]
+            class={ (SWITCH_BUTTON) @if faint { " opacity-50" } }
+            aria-pressed=(chosen) { (label) }
+    }
+}
+
+/// How many builds a choice leads to, beside its label.
+pub(crate) fn pick_count(count: usize) -> Markup {
+    html! {
+        span class="ml-1.5 text-meta text-muted tabular-nums" { (count) }
+    }
 }
 
 /// One link of a segmented control: what it says, where it goes, whether

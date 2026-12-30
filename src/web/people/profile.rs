@@ -7,7 +7,6 @@ use crate::{
     account::User,
     build::valid_player_name,
     external::mojang,
-    store::builds,
     web::{
         app_state::AppState,
         error::AppError,
@@ -34,7 +33,7 @@ pub async fn profile(
         let page = person::showing(&page, show.as_deref());
         return Ok(Redirect::temporary(&page).into_response());
     }
-    let all = builds::public(&state.db).await?;
+    let all = state.listed.public(&state.db).await?.to_vec();
     let who = Person::Account(&account);
     person::page(&state, user_opt.as_ref(), &who, show.as_deref(), all).await
 }

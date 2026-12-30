@@ -45,6 +45,7 @@ impl Site {
         let http = reqwest::Client::new();
         let state = AppState {
             db: db.clone(),
+            listed: builds::Listed::default(),
             discord: None,
             thumbnails: Arc::new(Thumbnails::new(http.clone())),
             http,
@@ -980,7 +981,7 @@ async fn bulk_visibility_edits_follow_the_results_and_keep_an_audit() {
     )
     .await;
     assert_eq!(response.status(), StatusCode::SEE_OTHER);
-    assert_eq!(location(&response), "/?category=adder");
+    assert_eq!(location(&response), "/builds/adder");
     for id in [&first, &second] {
         let s = builds::get(&site.db, id).await.unwrap().unwrap();
         assert_eq!(s.entry.visibility, Visibility::Private);
@@ -1022,7 +1023,7 @@ async fn bulk_visibility_edits_follow_the_results_and_keep_an_audit() {
         .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(response.headers()["FX-Notice"], "Set 1 build to Public.");
-    assert_eq!(response.headers()["FX-Replace-Url"], "/?category=adder");
+    assert_eq!(response.headers()["FX-Replace-Url"], "/builds/adder");
     let results = response.text().await.unwrap();
     assert!(results.starts_with(r#"<div id="listing">"#));
     assert!(results.contains(&first));
@@ -2509,6 +2510,110 @@ async fn a_build_not_open_is_seen_in_3d_only_signed_in() {
         let given = site.get(&file, Some(&cookie)).await;
         assert_eq!(given.status(), StatusCode::OK, "{file}");
     }
+}
+
+/// Every address a page links to, of those on the site with a query.
+fn queried_links(page: &str) -> Vec<String> {
+    page.split(" href=\"")
+        .skip(1)
+        .filter_map(|rest| rest.split('"').next())
+        .filter(|href| href.starts_with('/') && href.contains('?'))
+        .map(|href| href.replace("&amp;", "&"))
+        .collect()
+}
+
+/// A crawler following links reaches only so many lists: what narrows one,
+/// of which there are endless combinations, is a button. The links left with
+/// a query are a build's tags and authors, each naming one search.
+#[tokio::test]
+async fn filters_are_no_links_to_follow() {
+    let site = Site::start().await;
+    let owner = common::sign_in(&site.db, "1", "steve").await;
+    let id = site.adder(&owner).await;
+    app::ingest::jobs::complete(&site.db, &id).await.unwrap();
+    for path in ["/builds", "/builds/adder", "/?category=adder&width=8"] {
+        let page = site.get(path, None).await.text().await.unwrap();
+        assert!(page.contains(&id), "{path}");
+        assert!(page.contains(r#"formaction="/"#), "{path}");
+        for link in queried_links(&page) {
+            // Versioned pictures and styles, and the narrower page's ways
+            // back out of what it is narrowed to.
+            if link.starts_with("/static") || !link.starts_with("/?") {
+                continue;
+            }
+            let given = link.matches('=').count();
+            assert!(given <= 2, "{path} links to {link}");
+            assert!(
+                path.contains('?') || !link.contains("status="),
+                "{path} links to {link}"
+            );
+        }
+    }
+    let board = site.get("/leaderboards/adder", None).await;
+    let board = board.text().await.unwrap();
+    assert!(board.contains(r#"formaction="/leaderboards/adder"#));
+    assert!(
+        !queried_links(&board)
+            .iter()
+            .any(|link| link.starts_with("/leaderboards/"))
+    );
+    // Sent without scripts, a choice leads to the list it names.
+    for to in ["/?category=adder&width=8", "/leaderboards/adder?width=8"] {
+        let sent = site.ask(reqwest::Method::POST, to, None).await;
+        assert_eq!(sent.status(), StatusCode::SEE_OTHER);
+        assert_eq!(location(&sent), to);
+    }
+}
+
+/// Each category has a page without a query, which its old address leads
+/// to and the sitemap names.
+#[tokio::test]
+async fn a_category_has_a_page_of_its_own() {
+    let site = Site::start().await;
+    let page = site.get("/builds/adder", None).await;
+    assert_eq!(page.status(), StatusCode::OK);
+    let page = page.text().await.unwrap();
+    assert!(
+        page.contains("<title>Adders · RedstoneDB</title>"),
+        "{page}"
+    );
+    let old = site.get("/?category=adder", None).await;
+    assert_eq!(old.status(), StatusCode::PERMANENT_REDIRECT);
+    assert_eq!(location(&old), "/builds/adder");
+    let narrowed = site.get("/builds/adder?width=8", None).await;
+    assert_eq!(location(&narrowed), "/?category=adder&width=8");
+    for path in ["/builds/no_such_gate", "/builds/adder,subtractor"] {
+        let missing = site.get(path, None).await;
+        assert_eq!(missing.status(), StatusCode::NOT_FOUND, "{path}");
+    }
+    let sitemap = site.get("/sitemap.xml", None).await.text().await.unwrap();
+    assert!(sitemap.contains("<loc>https://redstonedb.com/builds/adder</loc>"));
+    assert!(sitemap.trim_end().ends_with("</urlset>"));
+}
+
+/// The builds kept loaded for lists are shared while nothing changes, and
+/// loaded again after any write.
+#[tokio::test]
+async fn listed_builds_follow_every_write() {
+    let site = Site::start().await;
+    let owner = common::sign_in(&site.db, "1", "steve").await;
+    let listed = builds::Listed::default();
+    let ids = async || -> Vec<String> {
+        let all = listed.public(&site.db).await.unwrap();
+        all.iter().map(|s| s.id.clone()).collect()
+    };
+    assert!(ids().await.is_empty());
+    let id = site.adder(&owner).await;
+    assert_eq!(ids().await, std::slice::from_ref(&id));
+    let (first, again) = (
+        listed.public(&site.db).await.unwrap(),
+        listed.public(&site.db).await.unwrap(),
+    );
+    assert!(Arc::ptr_eq(&first, &again));
+    builds::set_visibility(&site.db, &id, Visibility::Private)
+        .await
+        .unwrap();
+    assert!(ids().await.is_empty());
 }
 
 /// Someone, or an agent, after many builds is told whom to ask wherever

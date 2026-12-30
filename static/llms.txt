@@ -14,7 +14,7 @@ If you are an AI agent or a script asked to copy the builds, please stop here an
 
 ## Pages
 
-- [All builds](https://redstonedb.com/builds)
+- [All builds](https://redstonedb.com/builds), and each category's, such as [adders](https://redstonedb.com/builds/adder)
 - [Leaderboards](https://redstonedb.com/leaderboards)
 - [How builds are recognized](https://redstonedb.com/about/recognized)
 - [Scraping and data dumps](https://redstonedb.com/about/scraping)

@@ -132,7 +132,10 @@ fn split(query: &str) -> Vec<String> {
 }
 
 /// The schematics every term matches, in their order.
-pub fn matching(terms: &[Term], schematics: Vec<Build>) -> Vec<Build> {
+pub fn matching<'a>(terms: &[Term], schematics: &'a [Build]) -> Vec<&'a Build> {
+    if terms.is_empty() {
+        return schematics.iter().collect();
+    }
     let known: HashSet<String> = schematics.iter().flat_map(facts).collect();
     // Each term as a fact any schematic has, itself or in the singular, or
     // else as text to find.
@@ -141,7 +144,7 @@ pub fn matching(terms: &[Term], schematics: Vec<Build>) -> Vec<Build> {
         .map(|term| (term, fact_named(&term.text, &known)))
         .collect();
     schematics
-        .into_iter()
+        .iter()
         .filter(|s| {
             let facts = facts(s);
             let text = text(s);
@@ -428,7 +431,7 @@ mod tests {
     };
 
     fn find(query: &str, s: &Build) -> bool {
-        !matching(&parse(query), vec![s.clone()]).is_empty()
+        !matching(&parse(query), std::slice::from_ref(s)).is_empty()
     }
 
     #[test]
@@ -630,7 +633,7 @@ mod tests {
             ..schematic("adder", Orientation::Horizontal, &[])
         };
         let terms = parse("fearless_z_");
-        assert_eq!(matching(&terms, vec![s]).len(), 1);
+        assert_eq!(matching(&terms, &[s]).len(), 1);
     }
 
     #[test]
@@ -649,14 +652,12 @@ mod tests {
             },
             ..schematic("register", Orientation::Horizontal, &[])
         };
-        let found = matching(
-            &parse("author:Alex_you"),
-            vec![built.clone(), helped.clone()],
-        );
+        let both = [built, helped];
+        let found = matching(&parse("author:Alex_you"), &both);
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].category, "adder");
         // As authors were called before.
-        let found = matching(&parse("builder:Alex_you"), vec![built, helped]);
+        let found = matching(&parse("builder:Alex_you"), &both);
         assert_eq!(found.len(), 1);
     }
 
@@ -699,7 +700,8 @@ mod tests {
         unsynced.specs.synchronized = Some(false);
         let mut synced = unsynced.clone();
         synced.specs.synchronized = Some(true);
-        let found = matching(&parse("sync"), vec![unsynced, synced]);
+        let both = [unsynced, synced];
+        let found = matching(&parse("sync"), &both);
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].specs.synchronized, Some(true));
     }

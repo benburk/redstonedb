@@ -22,8 +22,9 @@ use crate::{
         },
         href,
         ui::{
-            PAGE_TITLE, SECTION_TITLE, Segment, TABLE_CELL, TABLE_HEAD, Tab,
-            category_tabs, layout::base, person, segmented, summary::latency,
+            PAGE_TITLE, SECTION_TITLE, SWITCHES, TABLE_CELL, TABLE_HEAD, Tab,
+            category_tabs, layout::base, person, pick, pick_count, picks,
+            summary::latency,
         },
     },
 };
@@ -150,6 +151,7 @@ pub(crate) fn choices(path: &str, board: &Board) -> Markup {
         .href(path)
     };
     html! {
+        (picks())
         div class="mb-6 flex flex-col gap-2" {
             @for (i, split) in board.splits.iter().enumerate() {
                 (choice_row(split.measure.label(), &split.choices, |c| {
@@ -230,7 +232,7 @@ pub(crate) fn and_more(all: usize) -> Markup {
     }
 }
 
-/// A labelled segmented control of `options`. `link` gives each option
+/// A labelled bar of `options`, each a button. `link` gives each option
 /// whether it is chosen and its address; `all` adds an option first, its
 /// label, as "All", whether it is chosen, and its address.
 fn choice_row<V>(
@@ -239,28 +241,18 @@ fn choice_row<V>(
     link: impl Fn(&Choice<V>) -> (bool, String),
     all: Option<(&str, bool, String)>,
 ) -> Markup {
-    let all = all.map(|(label, chosen, href)| Segment {
-        label,
-        href,
-        chosen,
-        count: None,
-    });
-    let segments: Vec<Segment> = all
-        .into_iter()
-        .chain(options.iter().map(|option| {
-            let (chosen, href) = link(option);
-            Segment {
-                label: &option.label,
-                href,
-                chosen,
-                count: Some(option.count),
-            }
-        }))
-        .collect();
     html! {
         nav aria-label=(label) class="flex flex-wrap items-center gap-x-3 gap-y-1" {
             span class="w-24 text-meta font-semibold text-muted" aria-hidden="true" { (label) }
-            (segmented(&segments))
+            div class={ (SWITCHES) " w-fit" } {
+                @if let Some((label, chosen, to)) = all {
+                    (pick(&to, chosen, None, None, false, &html! { (label) }))
+                }
+                @for option in options {
+                    @let (chosen, to) = link(option);
+                    (pick(&to, chosen, None, None, false, &html! { (option.label) (pick_count(option.count)) }))
+                }
+            }
         }
     }
 }

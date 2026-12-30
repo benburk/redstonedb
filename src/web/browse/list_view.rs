@@ -18,12 +18,12 @@ use crate::{
     web::{
         browse::{query::HomeQuery, selection_view},
         ui::{
-            PAGE_TITLE, SWITCH, SWITCHES, TOGGLE, Tab, Tone,
+            PAGE_TITLE, SWITCH, SWITCHES, Tab, Tone,
             cards::Viewing,
             category_tabs,
             icons::{self, icon},
             layout::base,
-            nofollow,
+            nofollow, pick, pick_count, picks,
         },
     },
 };
@@ -81,9 +81,13 @@ pub(crate) fn home_page(
     // A listing, however narrowed, is the sidebar's All builds, and the
     // index its Home.
     let current_path = if listing.is_some() { "/builds" } else { "/" };
+    // A category's page is titled by it, as a search engine shows it.
+    let title = listing
+        .filter(|listing| listing.query.alone().is_some())
+        .map_or(APP_NAME, |listing| &listing.title);
     base(
         viewer,
-        APP_NAME,
+        title,
         current_path,
         &html! {
             (search_form(action, listing))
@@ -321,11 +325,14 @@ fn sort_bar(here: &HomeQuery) -> Markup {
     let order = here.order().name();
     let known = SORTS.iter().any(|(value, _)| *value == order);
     let choice = |value: &str, label: &str| {
-        let to = here.sorted(value).href();
-        html! {
-            a id={ "sort-" (value) } href=(to) rel=[nofollow(&to)] fx-action=(to) fx-target=(LISTING)
-                class=(SWITCH) aria-current=[(value == order).then_some("page")] { (label) }
-        }
+        pick(
+            &here.sorted(value).href(),
+            value == order,
+            Some(&format!("sort-{value}")),
+            Some(LISTING),
+            false,
+            &html! { (label) },
+        )
     };
     html! {
         nav aria-label="Sort by" class="flex flex-col gap-x-3 desktop:flex-row desktop:items-start" {
@@ -393,28 +400,30 @@ fn screen_row(row: &Row, here: &HomeQuery, shown: &str, copy: &str) -> Markup {
     // Each has an id, so the focus stays on it once its pick redraws the
     // listing.
     let toggle = |choice: &Choice| {
-        let to = here.picking(here.picks.toggled(field, &choice.key)).href();
-        html! {
-            a id={ "pick-" (field.name()) "-" (choice.key) (copy) } href=(to) rel=[nofollow(&to)] fx-action=(to) fx-target=(LISTING)
-                class={ (TOGGLE) @if choice.count == 0 && !choice.chosen { " opacity-50" } }
-                aria-pressed=(choice.chosen) {
-                (choice.label)
-                span class="ml-1.5 text-meta text-muted tabular-nums" { (choice.count) }
-            }
-        }
+        pick(
+            &here.picking(here.picks.toggled(field, &choice.key)).href(),
+            choice.chosen,
+            Some(&format!("pick-{}-{}{copy}", field.name(), choice.key)),
+            Some(LISTING),
+            choice.count == 0 && !choice.chosen,
+            &html! { (choice.label) (pick_count(choice.count)) },
+        )
     };
+    let all = pick(
+        &here.picking(here.picks.any(field)).href(),
+        here.picks.of(field).is_empty(),
+        Some(&format!("pick-{}{copy}", field.name())),
+        Some(LISTING),
+        false,
+        // Where a build must have every pick, none asks for any build.
+        &html! { @if field.every() { "Any" } @else { "All" } },
+    );
     html! {
         nav aria-label=(field.label()) class={ "flex flex-col gap-x-3 desktop:flex-row desktop:items-start " (shown) } {
             (row_label(field.label()))
             div class="flex min-w-0 flex-col items-start gap-1" {
                 div class=(SWITCHES) {
-                    @let all = here.picking(here.picks.any(field)).href();
-                    a id={ "pick-" (field.name()) (copy) } href=(all) rel=[nofollow(&all)] fx-action=(all) fx-target=(LISTING)
-                        class=(TOGGLE) aria-pressed=(here.picks.of(field).is_empty()) {
-                        // Where a build must have every pick, none asks
-                        // for any build.
-                        @if field.every() { "Any" } @else { "All" }
-                    }
+                    (all)
                     @for (_, choice) in &lead { (toggle(choice)) }
                 }
                 @if !rest.is_empty() {
@@ -458,7 +467,8 @@ fn near_categories(listing: &Listing, here: &HomeQuery) -> Markup {
         .partition(|(i, choice)| !folds || *i < LEAD || choice.chosen);
     let link = |choice: &Choice| {
         html! {
-            a href=(HomeQuery::in_category(&choice.key).href()) rel="nofollow" class=(SWITCH)
+            @let to = HomeQuery::in_category(&choice.key).href();
+            a href=(to) rel=[nofollow(&to)] class=(SWITCH)
                 aria-current=[choice.chosen.then_some("page")] {
                 (choice.label)
                 span class="ml-1.5 text-meta text-muted tabular-nums" { (choice.count) }
@@ -521,6 +531,7 @@ fn screen_rows(listing: &Listing, here: &HomeQuery) -> Markup {
     let tags = tag_filters(listing, here);
     let folded = rest.len() + usize::from(!tags.0.is_empty());
     html! {
+        (picks())
         div class="mb-6 flex flex-col gap-2" {
             (near_categories(listing, here))
             @for row in &above {
