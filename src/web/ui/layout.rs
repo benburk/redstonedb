@@ -150,8 +150,7 @@ fn brand(current_path: &str, name: &str) -> Markup {
     html! {
         a href="/" aria-current=[(current_path == "/").then_some("page")] aria-label=(APP_NAME)
             class="flex items-center gap-2.5 font-bold whitespace-nowrap text-ink hover:no-underline" {
-            // The brand mark: a block of redstone.
-            span aria-hidden="true" class="size-3.5 shrink-0 rotate-45 rounded-[3px] bg-redstone" {}
+            img src=(ICON.url()) alt="" width="24" height="24" class="size-6 shrink-0";
             (name)
         }
     }
