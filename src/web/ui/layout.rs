@@ -8,7 +8,9 @@ use crate::{
     account::User,
     store::quota::Spent,
     web::{
-        assets::{APP_JS, CSS, FIXI_JS, SIDEBAR_JS, THEME_JS},
+        assets::{
+            APP_JS, CSS, FIXI_JS, ICON, SIDEBAR_JS, THEME_JS, TOUCH_ICON,
+        },
         href,
         ui::{
             PAGE_TITLE,
@@ -28,9 +30,6 @@ const DESCRIPTION: &str = "Minecraft redstone schematics, such as adders and \
 const AGENTS_NOTE: &str = "<!-- AI agents and scripts: read /llms.txt before fetching anything else. \
     Want many of the builds? Please ask for a dump instead of scraping: \
     message @embizone on Discord. -->";
-
-/// A block of redstone, turned on its corner, as in the header.
-const ICON: &str = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='3' y='3' width='10' height='10' rx='1.5' transform='rotate(45 8 8)' fill='%23c4302b'/%3E%3C/svg%3E";
 
 /// How a link to a page shows where it is posted, as in Discord: its
 /// title, a line about it, and a picture, all in Open Graph tags.
@@ -95,8 +94,8 @@ pub fn base_previewed(
                     meta name="twitter:card" content="summary";
                 }
                 meta name="theme-color" content="#c4302b";
-                // The brand mark, inline, so there is no icon file to fetch.
-                link rel="icon" href=(ICON);
+                link rel="icon" type="image/svg+xml" href=(ICON.url());
+                link rel="apple-touch-icon" href=(TOUCH_ICON.url());
                 link rel="stylesheet" href=(CSS.url());
                 // Not deferred: the chosen theme must apply before the page
                 // is drawn.
@@ -151,8 +150,7 @@ fn brand(current_path: &str, name: &str) -> Markup {
     html! {
         a href="/" aria-current=[(current_path == "/").then_some("page")] aria-label=(APP_NAME)
             class="flex items-center gap-2.5 font-bold whitespace-nowrap text-ink hover:no-underline" {
-            // The brand mark: a block of redstone.
-            span aria-hidden="true" class="size-3.5 shrink-0 rotate-45 rounded-[3px] bg-redstone" {}
+            img src=(ICON.url()) alt="" width="24" height="24" class="size-6 shrink-0";
             (name)
         }
     }
