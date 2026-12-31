@@ -99,8 +99,24 @@ pub const VIEWER_JS: Asset = Asset::new(
     include_bytes!("../../static/viewer.js"),
 );
 
-pub(crate) const ASSETS: [Asset; 7] = [
-    CSS, FIXI_JS, APP_JS, FORM_JS, SIDEBAR_JS, THEME_JS, VIEWER_JS,
+/// The site's icon, as in a browser's tab: RS over db.
+pub const ICON: Asset = Asset::new(
+    "/icon.svg",
+    "image/svg+xml",
+    include_bytes!("../../static/icon.svg"),
+);
+
+/// [`ICON`] for a phone's home screen: a picture, as iPhones take no SVG
+/// there, and square to its corners, which the phone rounds itself.
+pub const TOUCH_ICON: Asset = Asset::new(
+    "/apple-touch-icon.png",
+    "image/png",
+    include_bytes!("../../static/apple-touch-icon.png"),
+);
+
+pub(crate) const ASSETS: [Asset; 9] = [
+    CSS, FIXI_JS, APP_JS, FORM_JS, SIDEBAR_JS, THEME_JS, VIEWER_JS, ICON,
+    TOUCH_ICON,
 ];
 
 /// A How builds are recognized picture, drawn by
