@@ -99,7 +99,8 @@ pub const VIEWER_JS: Asset = Asset::new(
     include_bytes!("../../static/viewer.js"),
 );
 
-/// The site's icon, as in a browser's tab: RS over db.
+/// The site's icon, as in a browser's tab: RS over DB. It is
+/// drawn on a grid of 16 squares, so is sharpest at multiples of 16 pixels.
 pub const ICON: Asset = Asset::new(
     "/icon.svg",
     "image/svg+xml",
